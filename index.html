@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rally Park</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading"><div class="title">RALLY PARK</div><div class="sub">Building map…</div></div>
+
+  <div id="hud">
+    <div class="panel">
+      <div class="name">Green Field <span class="tag">map preview</span></div>
+      <div class="keys">
+        Click to look around · <b>WASD</b> move · <b>Space</b> up · <b>C</b> down · <b>Shift</b> fast<br />
+        <b>1–4</b> jump to viewpoints · <b>Esc</b> release mouse
+      </div>
+    </div>
+    <div class="right">
+      <span id="fps">-- fps</span>
+      <button id="quality"></button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
