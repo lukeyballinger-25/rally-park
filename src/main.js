@@ -47,6 +47,19 @@ su.mieCoefficient.value = 0.004;
 su.mieDirectionalG.value = 0.8;
 su.sunPosition.value.copy(sunDir);
 scene.add(sky);
+
+// sky reflection map for shiny surfaces (car paint, glass)
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+const envSky = new Sky();
+envSky.scale.setScalar(1000);
+for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = su[k].value;
+envSky.material.uniforms.sunPosition.value.copy(sunDir);
+envScene.add(envSky);
+const envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4d5a34 }));
+envGround.position.y = -2;
+envScene.add(envGround);
+const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
 scene.fog = new THREE.Fog(0xaec6df, 140, 620);
 scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5b5236, 1.1));
 
@@ -67,7 +80,7 @@ const phys = await createPhysics(map);
 const { RAPIER, world } = phys;
 
 const car = new CarPhysics(RAPIER, world, map.spawn, RALLY_CAR);
-const carVis = buildRallyCar(RALLY_CAR);
+const carVis = buildRallyCar(RALLY_CAR, undefined, envMap);
 scene.add(carVis.root);
 const dust = new Dust(scene, Q.dust);
 const audio = new CarAudio();

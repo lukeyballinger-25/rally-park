@@ -5,7 +5,8 @@
 export const RALLY_CAR = {
   mass: 1050,
   half: { x: 0.88, y: 0.32, z: 1.95 },     // chassis box half-size (m)
-  boxOffsetY: 0.25,                         // box sits above the body origin
+  boxOffsetY: 0.0,                          // main box height relative to the body origin
+  cabin: { x: 0.62, y: 0.2, z: 1.0, oy: 0.54, oz: -0.35 },   // roof/cabin collider (no mass, stops the roof sinking into the ground)
   comY: -0.2,                               // centre of mass offset (below origin = more stable)
   inertiaScale: 0.95,                       // lower = turns in quicker / feels lighter
   wheels: { x: 0.80, zFront: 1.28, zRear: -1.22, y: 0.0, radius: 0.36, rest: 0.42, travel: 0.32 },
@@ -53,6 +54,9 @@ export class CarPhysics {
       .setFriction(0.4)
       .setRestitution(0.05);
     this.collider = world.createCollider(colDesc, this.body);
+    const cb = s.cabin;
+    world.createCollider(RAPIER.ColliderDesc.roundCuboid(cb.x - 0.08, cb.y - 0.08, cb.z - 0.08, 0.08)
+      .setTranslation(0, cb.oy, cb.oz).setDensity(0).setFriction(0.4), this.body);
 
     const v = world.createVehicleController(this.body);
     v.indexUpAxis = 1;
