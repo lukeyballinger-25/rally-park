@@ -1,0 +1,25 @@
+// Trophy truck: long-travel desert truck. Heavy, rear-wheel drive, huge suspension, floats over jumps.
+export const TROPHY_TRUCK = {
+  driven: 'rwd',
+  camera: { dist: 9.6, height: 3.3, look: 1.7, bonnet: [0, 1.15, 0.9] },
+  mass: 1900,
+  half: { x: 0.95, y: 0.36, z: 2.45 },
+  boxOffsetY: 0.18,
+  cabin: { x: 0.8, y: 0.32, z: 0.75, oy: 0.95, oz: -0.2 },
+  comY: -0.12,
+  inertiaScale: 1.15,
+  wheels: { x: 0.98, zFront: 1.72, zRear: -1.62, y: 0.0, radius: 0.47, rest: 0.78, travel: 0.62 },
+  suspension: { stiffness: 13, compression: 2.6, relaxation: 2.2, maxForce: 250000 },
+  grip: { front: 1.3, rear: 1.25, side: 1.0, handbrakeRear: 0.32, driftRear: 0.74 },
+  engine: { force: 5400, topSpeed: 45, reverseSpeed: 13 },   // per wheel if AWD (RWD doubles it on the rear)
+  brake: 95, handbrake: 16,
+  steer: { max: 0.55, highSpeed: 0.16, driftLock: 0.5, rate: 4.6 },
+  air: { pitch: 1.5, roll: 1.0, yaw: 0.6, damping: 0.9, level: 1.3 },
+  antiRoll: 16000,
+  slideRecovery: 3.0,
+  spinAngle: 1.45,
+  driftPush: 3.5,
+  driftAssist: 0.9,
+  maxYawRate: 2.3,
+  downforce: 2.5,
+};

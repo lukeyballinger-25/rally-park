@@ -49,8 +49,15 @@ class Pipe {
   }
 }
 
+// Engine presets: cylinder count, per-cylinder strength (uneven = burble), exhaust + body resonances.
+export const ENGINE_PRESETS = {
+  rally4: { cyl: 4, amps: [1.0, 0.9, 1.07, 0.95], header: 0.0042, bodyHz: 105, body2Hz: 370, turbo: true, pops: 1, pulseWidth: 0.3, gain: 1 },
+  v8: { cyl: 8, amps: [1.0, 0.72, 1.12, 0.84, 0.95, 1.1, 0.7, 1.05], header: 0.0062, bodyHz: 78, body2Hz: 260, turbo: false, pops: 0.5, pulseWidth: 0.22, gain: 1.25 },
+};
+
 export class EngineDSP {
-  constructor(sr, seed = 12345) {
+  constructor(sr, seed = 12345, preset = ENGINE_PRESETS.rally4) {
+    this.P = preset;
     this.sr = sr;
     this.dt = 1 / sr;
     this.seed = seed >>> 0;
@@ -61,7 +68,8 @@ export class EngineDSP {
     this.prevLoad = 0;
     this.cut = 0;              // 1 = ignition cut (rev limiter / gear shift)
     this.whineHz = 0;
-    this.cylAmp = [1.0, 0.9, 1.07, 0.95];
+    this.cylAmp = preset.amps;
+    this.cyl = preset.cyl;
     // active exhaust pulses (fixed pool, no allocations on the audio thread)
     this.pT = new Float32Array(16); this.pDur = new Float32Array(16); this.pAmp = new Float32Array(16); this.pPop = new Uint8Array(16);
     this.pOn = new Uint8Array(16);
@@ -70,12 +78,12 @@ export class EngineDSP {
     this.turboPh = 0; this.whinePh = 0; this.flutterPh = 0;
     this.pulseEnv = 0;
 
-    this.header = new Pipe(sr, 0.0042, -0.35, 0.5);
+    this.header = new Pipe(sr, preset.header, -0.35, 0.5);
     this.tail = new Pipe(sr, 0.0019, 0.3, 0.35);
     this.body1 = new Biquad(); this.body2 = new Biquad(); this.tone = new Biquad(); this.tone2 = new Biquad();
     this.intake = new Biquad(); this.bovF = new Biquad(); this.mech = new Biquad(); this.dc = new Biquad();
-    this.body1.set('bp', 105, 1.3, sr);
-    this.body2.set('bp', 370, 3.0, sr);
+    this.body1.set('bp', preset.bodyHz, 1.3, sr);
+    this.body2.set('bp', preset.body2Hz, 3.0, sr);
     this.bovF.set('bp', 2300, 0.9, sr);
     this.mech.set('hp', 3200, 0.7, sr);
     this.dc.set('hp', 28, 0.7, sr);
@@ -105,19 +113,19 @@ export class EngineDSP {
     const L = this.load;
 
     // turbo spool (slow up, fast down) and blow-off valve when lifting with boost
-    const targetBoost = L > 0.5 ? Math.min(1, Math.max(0, (this.rpm - 2600) / 3200)) : 0;
+    const targetBoost = this.P.turbo && L > 0.5 ? Math.min(1, Math.max(0, (this.rpm - 2600) / 3200)) : 0;
     if (this.prevLoad > 0.5 && L < 0.25 && this.boost > 0.35) this.bov = Math.min(1, this.boost * 1.1);
     this.prevLoad = L;
 
     for (let n = 0; n < out.length; n++) {
       // --- crank + firing events
       this.phase += revPerSample;
-      const nextAt = this.fireIdx * 0.5;
+      const nextAt = this.fireIdx * (2 / this.cyl);
       const crossed = this.fireIdx === 0 ? this.phase >= 2 : this.phase >= nextAt;
       if (crossed) {
         if (this.fireIdx === 0) this.phase -= 2;
         this.fire(this.fireIdx);
-        this.fireIdx = (this.fireIdx + 1) % 4;
+        this.fireIdx = (this.fireIdx + 1) % this.cyl;
       }
 
       // --- sum active pulses
@@ -164,7 +172,7 @@ export class EngineDSP {
       const whine = this.whineHz > 0 ? Math.sin(TAU * this.whinePh) * 0.01 * (0.3 + 0.7 * L) : 0;
 
       let y = this.dc.run(e * 0.55 + ink + turbo + bov + mech + whine);
-      y = Math.tanh(y * 1.5) * 0.7;                   // a little saturation = grit
+      y = Math.tanh(y * 1.5 * this.P.gain) * 0.7;                   // a little saturation = grit
       out[n] = y;
     }
   }
@@ -179,14 +187,14 @@ export class EngineDSP {
 
   fire(i) {
     const rps = Math.max(this.rpm, 300) / 60;
-    const dur = Math.min(0.011, Math.max(0.0018, 0.3 / rps));
+    const dur = Math.min(0.011, Math.max(0.0018, this.P.pulseWidth / rps));
     let amp = this.cylAmp[i] * (0.88 + 0.24 * (this.rand() * 0.5 + 0.5));
     amp *= this.cut > 0.5 ? 0.06 : 0.42 + 0.58 * this.load;
     amp *= 0.5 + 0.8 * Math.min(1, this.rpm / 7500);   // bigger, faster combustion = louder at high revs
     this.addPulse(dur * (0.95 + 0.1 * Math.random()), amp, 0);
     // overrun pops & crackles (rally anti-lag feel): off throttle at higher revs, and on ignition cut
     this.crackle = Math.max(0, (this.crackle || 0) - 1 / 40);
-    if (this.load < 0.2 && this.rpm > 3600 && Math.random() < 0.012) this.crackle = 1;   // start a burst of crackles
+    if (this.load < 0.2 && this.rpm > 3600 && Math.random() < 0.012 * this.P.pops * (4 / this.cyl)) this.crackle = 1;   // start a burst of crackles
     const popChance = (this.load < 0.2 && this.rpm > 3600 ? 0.004 + 0.22 * this.crackle * Math.min(1, (this.rpm - 3600) / 2000) : 0) + (this.cut > 0.5 ? 0.18 : 0);
     if (Math.random() < popChance) {
       this.addPulse(0.006 + Math.random() * 0.01, 1.2 + Math.random() * 1.6, 1);
@@ -205,7 +213,11 @@ if (typeof registerProcessor === 'function') {
         { name: 'whine', defaultValue: 0, minValue: 0, maxValue: 8000, automationRate: 'k-rate' },
       ];
     }
-    constructor() { super(); this.dsp = new EngineDSP(sampleRate); }
+    constructor(options) {
+      super();
+      const name = options?.processorOptions?.preset || 'rally4';
+      this.dsp = new EngineDSP(sampleRate, 12345, ENGINE_PRESETS[name] || ENGINE_PRESETS.rally4);
+    }
     process(_inputs, outputs, params) {
       const d = this.dsp;
       d.rpm = params.rpm[0]; d.load = params.load[0]; d.cut = params.cut[0]; d.whineHz = params.whine[0];

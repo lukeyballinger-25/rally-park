@@ -1,15 +1,16 @@
 // Simulated engine RPM + automatic sequential gearbox (sound/HUD only — physics drive is separate).
 
-const IDLE = 950, LIMIT = 7700, SHIFT_UP = 7250, SHIFT_DOWN = 3900;
-// overall ratio per gear = engine rpm per (m/s) of road speed
-const GEARS = [560, 392, 302, 246, 213, 186];
-const REVERSE = 520;
-const SHIFT_TIME = 0.16;
+// Gearbox presets. gears = engine rpm per (m/s) of road speed in each gear.
+export const GEARBOX_PRESETS = {
+  rally: { idle: 950, limit: 7700, up: 7250, down: 3900, gears: [560, 392, 302, 246, 213, 186], reverse: 520, shiftTime: 0.16 },
+  truck: { idle: 750, limit: 6400, up: 6000, down: 3000, gears: [330, 215, 162, 132], reverse: 300, shiftTime: 0.28 },
+};
 
 export class Gearbox {
-  constructor() {
+  constructor(cfg = GEARBOX_PRESETS.rally) {
+    this.c = cfg;
     this.gear = 1;          // 1..6, -1 = reverse
-    this.rpm = IDLE;
+    this.rpm = cfg.idle;
     this.shiftT = 0;        // >0 while a shift is happening
     this.cutT = 0;          // >0 while the rev limiter cuts ignition
     this.load = 0;
@@ -17,6 +18,7 @@ export class Gearbox {
 
   // speed: forward road speed (m/s, negative = reversing); grounded: wheels touching
   update(dt, { speed, throttle, brake, grounded, handbrake }) {
+    const { idle: IDLE, limit: LIMIT, up: SHIFT_UP, down: SHIFT_DOWN, gears: GEARS, reverse: REVERSE } = this.c;
     const v = Math.abs(speed);
     const wantPower = speed < -0.5 ? brake : throttle;      // S drives the car backwards
     if (this.shiftT > 0) this.shiftT -= dt;
@@ -61,8 +63,7 @@ export class Gearbox {
 
   shift(dir) {
     this.gear += dir;
-    this.shiftT = SHIFT_TIME;
+    this.shiftT = this.c.shiftTime;
   }
 }
 
-export const RPM_LIMIT = LIMIT;

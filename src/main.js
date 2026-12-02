@@ -4,8 +4,8 @@ import { buildGreenField } from './maps/greenField.js';
 import { FlyCamera } from './flyCam.js';
 import { ChaseCamera } from './chaseCam.js';
 import { createPhysics } from './physics.js';
-import { CarPhysics, RALLY_CAR } from './carPhysics.js';
-import { buildRallyCar } from './carVisual.js';
+import { CarPhysics } from './carPhysics.js';
+import { VEHICLES } from './vehicles/index.js';
 import { Dust } from './dust.js';
 import { CarAudio } from './audio/carAudio.js';
 
@@ -79,11 +79,39 @@ scene.add(map.group);
 const phys = await createPhysics(map);
 const { RAPIER, world } = phys;
 
-const car = new CarPhysics(RAPIER, world, map.spawn, RALLY_CAR);
-const carVis = buildRallyCar(RALLY_CAR, undefined, envMap);
-scene.add(carVis.root);
 const dust = new Dust(scene, Q.dust);
 const audio = new CarAudio();
+
+// ---------------------------------------------------------------- vehicles
+let vehicleIdx = Math.max(0, VEHICLES.findIndex((v) => v.id === localStorage.getItem('rp-vehicle')));
+let car = null, carVis = null, spec = null;
+const rideHeight = (sp) => sp.wheels.rest + sp.wheels.radius + 0.15;     // body origin height above ground
+
+function spawnVehicle(idx, pos, yaw) {
+  const def = VEHICLES[idx];
+  if (car) car.destroy();
+  if (carVis) {
+    scene.remove(carVis.root);
+    carVis.root.traverse((o) => { o.geometry?.dispose(); });
+  }
+  vehicleIdx = idx;
+  spec = def.spec;
+  car = new CarPhysics(RAPIER, world, { x: pos.x, y: map.heightAt(pos.x, pos.z) + rideHeight(spec), z: pos.z, heading: yaw }, spec);
+  carVis = def.build(spec, undefined, envMap);
+  scene.add(carVis.root);
+  audio.setVehicle(def.sound);
+  chase?.setVehicle(spec.camera);
+  chase?.snap();
+  localStorage.setItem('rp-vehicle', def.id);
+  carBtn.textContent = `🚗 ${def.name}  (V)`;
+  capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+}
+function switchVehicle() {
+  const p = car.body.translation();
+  spawnVehicle((vehicleIdx + 1) % VEHICLES.length, p, car.yaw());
+}
+const carBtn = document.getElementById('carbtn');
+carBtn.onclick = (e) => { e.currentTarget.blur(); switchVehicle(); };
 const startAudio = () => audio.start().catch((e) => console.warn('audio failed', e));
 addEventListener('pointerdown', startAudio);
 
@@ -101,6 +129,7 @@ addEventListener('keydown', (e) => {
   startAudio();
   if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
   if (e.code === 'KeyR') resetCar(false);
+  if (e.code === 'KeyV') switchVehicle();
   if (e.code === 'KeyC' && !flying) chase.cycle();
   if (e.code === 'KeyH') document.querySelector('#hud .panel').classList.toggle('hidden');
   if (e.code === 'KeyF') {
@@ -131,10 +160,10 @@ function readInput() {
 
 function resetCar(toSpawn) {
   if (toSpawn) {
-    car.reset({ x: map.spawn.x, y: map.spawn.y + 0.5, z: map.spawn.z }, map.spawn.heading);
+    car.reset({ x: map.spawn.x, y: map.heightAt(map.spawn.x, map.spawn.z) + rideHeight(spec) + 0.2, z: map.spawn.z }, map.spawn.heading);
   } else {
     const p = car.body.translation();
-    car.reset({ x: p.x, y: map.heightAt(p.x, p.z) + 1.6, z: p.z }, car.yaw());
+    car.reset({ x: p.x, y: map.heightAt(p.x, p.z) + rideHeight(spec) + 0.3, z: p.z }, car.yaw());
   }
   chase.snap();
 }
@@ -147,18 +176,19 @@ function capturePose(pos, quat) {
   const t = car.body.translation(), r = car.body.rotation();
   pos.set(t.x, t.y, t.z); quat.set(r.x, r.y, r.z, r.w);
 }
-capturePose(curPos, curQuat);
+spawnVehicle(vehicleIdx, map.spawn, map.spawn.heading);
 
 function updateWheels() {
   const v = car.vehicle;
   for (let i = 0; i < 4; i++) {
     const c = v.wheelChassisConnectionPointCs(i);
-    const len = v.wheelSuspensionLength(i) ?? RALLY_CAR.wheels.rest;
+    const len = v.wheelSuspensionLength(i) ?? spec.wheels.rest;
     const w = carVis.wheels[i];
     w.steer.position.set(c.x, c.y - len, c.z);
     w.steer.rotation.y = v.wheelSteering(i) ?? 0;
     w.spin.rotation.x = v.wheelRotation(i) ?? 0;
   }
+  carVis.update?.();
 }
 
 // body lean: roll outward in corners, squat when accelerating, dive when braking (visual only)
@@ -287,8 +317,9 @@ function soundUpdate(dt) {
   });
   const st = audio.state;
   gearEl.textContent = st.gear === -1 ? 'R' : st.gear;
-  rpmEl.style.width = `${Math.min(100, (st.rpm / 7700) * 100)}%`;
-  rpmEl.classList.toggle('red', st.rpm > 7000);
+  const lim = audio.gearbox.c.limit;
+  rpmEl.style.width = `${Math.min(100, (st.rpm / lim) * 100)}%`;
+  rpmEl.classList.toggle('red', st.rpm > lim - 600);
 }
 const gearEl = document.getElementById('gear'), rpmEl = document.getElementById('rpmfill');
 
@@ -355,4 +386,4 @@ addEventListener('resize', () => {
 });
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { audio, map, camera, car, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { audio, map, camera, get car() { return car; }, switchVehicle, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

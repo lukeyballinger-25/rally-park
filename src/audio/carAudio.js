@@ -1,11 +1,12 @@
 // All car sound: engine (AudioWorklet synth) + tyres on gravel/grass, skids, wind, landings and crashes.
-import { Gearbox } from './gearbox.js';
+import { Gearbox, GEARBOX_PRESETS } from './gearbox.js';
 
 export class CarAudio {
   constructor() {
     this.ctx = null;
     this.ready = false;
     this.muted = localStorage.getItem('rp-muted') === '1';
+    this.sound = { engine: 'rally4', gearbox: 'rally', volume: 0.85 };
     this.gearbox = new Gearbox();
     this.lastGear = 1;
     this.state = { rpm: 950, gear: 1 };
@@ -25,14 +26,10 @@ export class CarAudio {
     this.master.connect(comp).connect(ctx.destination);
 
     // engine
-    this.engine = new AudioWorkletNode(ctx, 'rally-engine', { numberOfInputs: 0, outputChannelCount: [1] });
     this.engineGain = ctx.createGain();
-    this.engineGain.gain.value = 0.85;
-    this.engine.connect(this.engineGain).connect(this.master);
-    this.p = {
-      rpm: this.engine.parameters.get('rpm'), load: this.engine.parameters.get('load'),
-      cut: this.engine.parameters.get('cut'), whine: this.engine.parameters.get('whine'),
-    };
+    this.engineGain.gain.value = this.sound.volume;
+    this.engineGain.connect(this.master);
+    this.makeEngine();
 
     // noise textures
     const white = this.makeWhite(2.5), gravel = this.makeGravel(3);
@@ -63,6 +60,26 @@ export class CarAudio {
     loop(white, 0.7).connect(this.windLP).connect(this.windGain).connect(this.master);
 
     this.ready = true;
+  }
+
+  makeEngine() {
+    if (this.engine) this.engine.disconnect();
+    this.engine = new AudioWorkletNode(this.ctx, 'rally-engine', {
+      numberOfInputs: 0, outputChannelCount: [1], processorOptions: { preset: this.sound.engine },
+    });
+    this.engine.connect(this.engineGain);
+    this.p = {
+      rpm: this.engine.parameters.get('rpm'), load: this.engine.parameters.get('load'),
+      cut: this.engine.parameters.get('cut'), whine: this.engine.parameters.get('whine'),
+    };
+  }
+
+  // switch engine sound + gearbox when the player changes vehicle
+  setVehicle(sound) {
+    this.sound = { ...this.sound, ...sound };
+    this.gearbox = new Gearbox(GEARBOX_PRESETS[this.sound.gearbox]);
+    this.lastGear = 1;
+    if (this.ready) { this.makeEngine(); this.engineGain.gain.value = this.sound.volume; }
   }
 
   setMuted(m) {

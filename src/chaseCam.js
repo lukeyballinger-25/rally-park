@@ -1,11 +1,7 @@
 // Smooth third-person chase camera. C cycles: far chase → close chase → bonnet.
 import * as THREE from 'three';
 
-const MODES = [
-  { dist: 7.2, height: 2.5, look: 1.3 },
-  { dist: 5.0, height: 1.8, look: 1.1 },
-  { bonnet: true },
-];
+let MODES = [];
 
 export class ChaseCamera {
   constructor(camera, heightAt) {
@@ -14,6 +10,17 @@ export class ChaseCamera {
     this.mode = 0;
     this.yaw = 0;
     this.pos = new THREE.Vector3();
+    this.first = true;
+  }
+
+  // camera distances come from each vehicle's spec
+  setVehicle(cam) {
+    const k = cam.dist / 7.2;
+    MODES = [
+      { dist: cam.dist, height: cam.height, look: cam.look },
+      { dist: 5.0 * k, height: 1.8 * k, look: cam.look * 0.85 },
+      { bonnet: cam.bonnet || [0, 0.62, 0.75] },
+    ];
     this.first = true;
   }
 
@@ -27,7 +34,7 @@ export class ChaseCamera {
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(carQuat);
 
     if (m.bonnet) {
-      const p = new THREE.Vector3(0, 1.05, 0.55).applyQuaternion(carQuat).add(carPos);
+      const p = new THREE.Vector3(...m.bonnet).applyQuaternion(carQuat).add(carPos);
       cam.position.copy(p);
       cam.quaternion.copy(carQuat).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
       this.fov(dt, speed);

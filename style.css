@@ -16,8 +16,8 @@ canvas { display: block; }
 #hud .keys { opacity: .85; line-height: 1.5; }
 #hud .right { display: flex; gap: 8px; align-items: center; }
 #fps { background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 8px; font-variant-numeric: tabular-nums; }
-#quality { pointer-events: auto; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.3); padding: 6px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
-#quality:hover { background: rgba(0,0,0,.75); }
+#quality, #carbtn { pointer-events: auto; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.3); padding: 6px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
+#quality:hover, #carbtn:hover { background: rgba(0,0,0,.75); }
 
 #speedo { position: fixed; right: 24px; bottom: 20px; color: #fff; font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.5); text-align: right; pointer-events: none; }
 #speedo #kmh { font-size: 64px; font-variant-numeric: tabular-nums; line-height: 1; }

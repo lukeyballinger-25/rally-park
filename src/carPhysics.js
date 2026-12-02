@@ -3,6 +3,8 @@
 // Car local axes: +z forward, +y up, +x left.
 
 export const RALLY_CAR = {
+  driven: 'awd',
+  camera: { dist: 7.2, height: 2.5, look: 1.3, bonnet: [0, 0.62, 0.75] },
   mass: 1050,
   half: { x: 0.88, y: 0.32, z: 1.95 },     // chassis box half-size (m)
   boxOffsetY: 0.0,                          // main box height relative to the body origin
@@ -121,8 +123,10 @@ export class CarPhysics {
       else engine = -s.engine.force * 0.7 * inp.brake * Math.max(0, 1 - (-speed / s.engine.reverseSpeed) ** 2);
     }
     if (inp.throttle === 0 && inp.brake === 0) brake = 1.2;  // gentle rolling resistance
+    // all-wheel drive splits power to 4 wheels; rear-wheel drive puts it all through the back
+    const rwd = s.driven === 'rwd';
     for (let i = 0; i < 4; i++) {
-      v.setWheelEngineForce(i, engine);
+      v.setWheelEngineForce(i, rwd ? (i >= 2 ? engine * 2 : 0) : engine);
       v.setWheelBrake(i, brake);
     }
     // handbrake locks the rear; while drifting the rear stays loose (and looser on throttle)
@@ -214,6 +218,11 @@ export class CarPhysics {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steerAngle = 0;
     this.drift = 0;
+  }
+
+  destroy() {
+    this.world.removeVehicleController(this.vehicle);
+    this.world.removeRigidBody(this.body);
   }
 
   yaw() {
