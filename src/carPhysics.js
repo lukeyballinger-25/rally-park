@@ -3,21 +3,25 @@
 // Car local axes: +z forward, +y up, +x left.
 
 export const RALLY_CAR = {
-  mass: 1150,
+  mass: 1050,
   half: { x: 0.88, y: 0.32, z: 1.95 },     // chassis box half-size (m)
   boxOffsetY: 0.25,                         // box sits above the body origin
   comY: -0.2,                               // centre of mass offset (below origin = more stable)
+  inertiaScale: 0.95,                       // lower = turns in quicker / feels lighter
   wheels: { x: 0.80, zFront: 1.28, zRear: -1.22, y: 0.0, radius: 0.36, rest: 0.42, travel: 0.32 },
   suspension: { stiffness: 30, compression: 4.4, relaxation: 3.6, maxForce: 100000 },
-  grip: { front: 1.3, rear: 1.35, side: 1.0, handbrakeRear: 0.7 },
-  engine: { force: 2300, topSpeed: 38, reverseSpeed: 12 },   // force per wheel (AWD), m/s
-  brake: 60, handbrake: 12,
-  steer: { max: 0.55, highSpeed: 0.14, rate: 3.2 },          // radians, radians at top speed, per second
-  air: { pitch: 4.0, roll: 3.0, yaw: 2.0, damping: 1.2, level: 1.4 },
+  grip: { front: 1.45, rear: 1.45, side: 1.0, handbrakeRear: 0.5, driftRear: 0.82 },
+  engine: { force: 3300, topSpeed: 41, reverseSpeed: 13 },   // force per wheel (AWD), m/s
+  brake: 60, handbrake: 10,
+  steer: { max: 0.6, highSpeed: 0.19, driftLock: 0.5, rate: 5.5 },  // radians; lock at top speed; lock allowed while drifting; per second
+  air: { pitch: 1.9, roll: 1.4, yaw: 0.8, damping: 1.0, level: 1.0 },
   antiRoll: 8000,
-  slideRecovery: 3.5,                                        // pulls the nose back toward where the car is going
-  maxYawRate: 1.9,                                           // rad/s, stops easy spin-outs
-  downforce: 4.5,                                            // N per (m/s)^2
+  slideRecovery: 3.2,          // pulls the nose back toward where the car is going
+  spinAngle: 1.45,             // past this slide angle (radians, ~83°) you spin out
+  driftPush: 4.5,             // m/s² of extra drive along your path while drifting on throttle
+  driftAssist: 1.0,           // how much the game helps you hold a drift
+  maxYawRate: 2.6,             // rad/s soft cap on rotation
+  downforce: 3.0,              // N per (m/s)^2
 };
 
 export class CarPhysics {
@@ -37,7 +41,7 @@ export class CarPhysics {
     this.body = world.createRigidBody(bodyDesc);
 
     const { x: hx, y: hy, z: hz } = s.half;
-    const k = 1.25; // a bit more inertia than a plain box = calmer
+    const k = s.inertiaScale;
     const inertia = {
       x: (s.mass / 12) * ((2 * hy) ** 2 + (2 * hz) ** 2) * k,
       y: (s.mass / 12) * ((2 * hx) ** 2 + (2 * hz) ** 2) * k,
@@ -77,6 +81,9 @@ export class CarPhysics {
     this.grounded = 0;     // number of wheels touching
     this.airTime = 0;
     this.upsideDownTime = 0;
+    this.drift = 0;        // 0..1, how "in a drift" the car is
+    this.slip = 0;         // slide angle in radians
+    this.prevSlip = 0;
   }
 
   get speed() { return this.vehicle.currentVehicleSpeed(); }   // m/s, signed (forward +)
@@ -91,7 +98,8 @@ export class CarPhysics {
     const left = rotate(q, { x: 1, y: 0, z: 0 });
 
     // --- steering: smooth, and less lock at speed
-    const maxSteer = s.steer.max + (s.steer.highSpeed - s.steer.max) * Math.min(1, aspeed / s.engine.topSpeed);
+    let maxSteer = s.steer.max + (s.steer.highSpeed - s.steer.max) * Math.min(1, aspeed / s.engine.topSpeed);
+    maxSteer += (Math.max(maxSteer, s.steer.driftLock) - maxSteer) * this.drift;   // more lock while drifting so you can counter-steer
     const target = inp.steer * maxSteer;
     const rate = s.steer.rate * (inp.steer === 0 ? 1.6 : 1);
     this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
@@ -113,10 +121,11 @@ export class CarPhysics {
       v.setWheelEngineForce(i, engine);
       v.setWheelBrake(i, brake);
     }
-    // handbrake: lock + loosen the rear for slides
+    // handbrake locks the rear; while drifting the rear stays loose (and looser on throttle)
     const hb = inp.handbrake;
+    const driftGrip = s.grip.rear + (s.grip.driftRear * (1 - 0.12 * inp.throttle) - s.grip.rear) * this.drift;
     for (const i of [2, 3]) {
-      v.setWheelFrictionSlip(i, hb ? s.grip.handbrakeRear : s.grip.rear);
+      v.setWheelFrictionSlip(i, hb ? s.grip.handbrakeRear : driftGrip);
       if (hb) v.setWheelBrake(i, s.handbrake);
     }
 
@@ -136,14 +145,38 @@ export class CarPhysics {
       // speed-based downforce keeps it planted
       const df = s.downforce * speed * speed;
       b.applyImpulse(scale(up, -df * dt), true);
-      // slide recovery: if sliding sideways (and not on the handbrake), ease the nose toward the direction of travel
+      // slide angle + drift state
       const lv = b.linvel();
       const hs = Math.hypot(lv.x, lv.z);
-      if (hs > 5 && !hb) {
-        let diff = Math.atan2(lv.x, lv.z) - Math.atan2(fwd.x, fwd.z);
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        if (Math.abs(diff) > 0.3 && Math.abs(diff) < 2.4) {
-          const k = s.slideRecovery * (Math.abs(diff) - 0.3) * Math.sign(diff) * Math.min(1, hs / 15);
+      let slip = 0;
+      if (hs > 3) {
+        slip = Math.atan2(lv.x, lv.z) - Math.atan2(fwd.x, fwd.z);
+        slip = Math.atan2(Math.sin(slip), Math.cos(slip));
+      }
+      this.slip = slip;
+      const as = Math.abs(slip);
+      if (hb && hs > 7) this.drift = 1;
+      else if (as > 0.12 && inp.throttle > 0 && hs > 6) this.drift = Math.max(this.drift - dt * 0.12, 0);
+      else this.drift = Math.max(0, this.drift - dt * (as < 0.12 ? 1.5 : 0.8));
+
+      const slipRate = (slip - this.prevSlip) / dt;
+      this.prevSlip = slip;
+
+      if (hs > 5 && !hb && as > 0.12 && as < s.spinAngle) {
+        if (this.drift > 0.05) {
+          // drift assist: hold a slide angle you choose with the steering —
+          // steer into the turn for more angle, counter-steer to straighten out
+          const into = -inp.steer * Math.sign(slip);                  // +1 = steering into the drift
+          const target = (0.5 + 0.35 * into) * Math.sign(slip);
+          const k = this.drift * s.driftAssist;
+          av.y += (2.5 * slipRate - 10 * (target - slip)) * k * dt;
+          b.setAngvel(av, true);
+          // keep momentum through a drift on throttle (real tyres scrub too much speed for an arcade game)
+          const push = s.mass * s.driftPush * this.drift * inp.throttle * dt / hs;
+          b.applyImpulse({ x: lv.x * push, y: 0, z: lv.z * push }, true);
+        } else if (as > 0.25) {
+          // normal driving: ease the nose back toward the direction of travel
+          const k = s.slideRecovery * (as - 0.25) * Math.sign(slip) * Math.min(1, hs / 15);
           av.y += k * dt;
           b.setAngvel(av, true);
         }
@@ -176,6 +209,7 @@ export class CarPhysics {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steerAngle = 0;
+    this.drift = 0;
   }
 
   yaw() {

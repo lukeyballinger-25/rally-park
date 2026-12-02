@@ -84,7 +84,7 @@ export function buildRallyCar(spec, { color = 0xf4f4f2, stripe = 0x1d5fd6, accen
       sp.rotation.x = (k * Math.PI) / 3;
       spin.add(sp);
     }
-    body.add(steer);
+    root.add(steer);                   // wheels stay put while the body leans
     wheels.push({ steer, spin });
   }
 

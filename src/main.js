@@ -148,6 +148,29 @@ function updateWheels() {
   }
 }
 
+// body lean: roll outward in corners, squat when accelerating, dive when braking (visual only)
+const lean = { roll: 0, rollV: 0, pitch: 0, pitchV: 0, lastFwd: 0, accF: 0, accL: 0 };
+function updateLean(dt) {
+  if (dt <= 0) return;
+  const lv = car.body.linvel(), av = car.body.angvel(), q = car.body.rotation();
+  const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);   // car forward (x,z)
+  const fwdSpeed = lv.x * fx + lv.z * fz;
+  const grounded = car.grounded >= 2;
+  const accF = grounded ? (fwdSpeed - lean.lastFwd) / dt : 0;
+  lean.lastFwd = fwdSpeed;
+  const accL = grounded ? Math.hypot(lv.x, lv.z) * av.y : 0;          // sideways (cornering) acceleration
+  lean.accF += (accF - lean.accF) * Math.min(1, dt * 8);
+  lean.accL += (accL - lean.accL) * Math.min(1, dt * 8);
+  const targetRoll = Math.max(-0.085, Math.min(0.085, lean.accL * 0.007));
+  const targetPitch = Math.max(-0.05, Math.min(0.06, -lean.accF * 0.006));
+  // springy so it settles with a little bounce
+  lean.rollV += ((targetRoll - lean.roll) * 120 - lean.rollV * 14) * dt;
+  lean.pitchV += ((targetPitch - lean.pitch) * 120 - lean.pitchV * 14) * dt;
+  lean.roll += lean.rollV * dt;
+  lean.pitch += lean.pitchV * dt;
+  carVis.body.rotation.set(lean.pitch, 0, lean.roll);
+}
+
 const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
 function syncBales() {
   phys.bales.forEach((b, i) => {
@@ -293,6 +316,7 @@ function frame(now) {
   carVis.root.position.copy(carPos);
   carVis.root.quaternion.copy(carQuat);
   updateWheels();
+  updateLean(dt);
   syncBales();
   effects(dt);
   soundUpdate(dt);
