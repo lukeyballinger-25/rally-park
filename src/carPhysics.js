@@ -16,7 +16,8 @@ export const RALLY_CAR = {
   grip: { front: 1.45, rear: 1.45, side: 1.0, handbrakeRear: 0.5, driftRear: 0.82 },
   engine: { force: 3300, topSpeed: 41, reverseSpeed: 13 },   // force per wheel (AWD), m/s
   brake: 60, handbrake: 10,
-  steer: { max: 0.6, highSpeed: 0.19, driftLock: 0.5, rate: 5.5 },  // radians; lock at top speed; lock allowed while drifting; per second
+  steer: { max: 0.6, highSpeed: 0.26, driftLock: 0.5, rate: 5.5 },
+  turnRate: 1.5,               // rad/s the arcade turning assist aims for at full lock  // radians; lock at top speed; lock allowed while drifting; per second
   air: { pitch: 1.9, roll: 1.4, yaw: 0.8, damping: 1.0, level: 1.0 },
   antiRoll: 8000,
   slideRecovery: 3.2,          // pulls the nose back toward where the car is going
@@ -115,6 +116,10 @@ export class CarPhysics {
     this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
     v.setWheelSteering(0, this.steerAngle);
     v.setWheelSteering(1, this.steerAngle);
+    if (s.rearSteer) {                                // four-wheel steering (monster truck)
+      v.setWheelSteering(2, -this.steerAngle * s.rearSteer);
+      v.setWheelSteering(3, -this.steerAngle * s.rearSteer);
+    }
 
     // --- throttle / brake / reverse
     let engine = 0, brake = 0;
@@ -183,6 +188,31 @@ export class CarPhysics {
 
       const slipRate = (slip - this.prevSlip) / dt;
       this.prevSlip = slip;
+
+      // arcade turning: help the car rotate at the rate your steering asks for, so throttle doesn't
+      // make it push wide (only ever adds rotation, never fights it, and stays out of drifts)
+      if (hs > 2 && !hb && this.drift < 0.3 && inp.steer !== 0) {
+        const dirSign = speed < -0.5 ? -1 : 1;
+        const rate = (s.turnRate ?? 1.4) * Math.min(1, hs / 8) * (1 - 0.15 * Math.min(1, Math.max(0, (hs - 15) / 25))) * (1 + 0.1 * inp.throttle);
+        const steerFrac = Math.max(-1, Math.min(1, this.steerAngle / Math.max(0.05, maxSteer)));   // follows the smoothed steering
+        const target = steerFrac * rate * dirSign;
+        if (Math.sign(target - av.y) === Math.sign(target) && Math.abs(av.y) < Math.abs(target)) {
+          av.y += (target - av.y) * Math.min(1, (s.turnAssist ?? 25) * dt);
+          b.setAngvel(av, true);
+        }
+      }
+
+      // arcade grip: bend the direction of travel toward where the car points (skipped while drifting),
+      // so turns keep their speed instead of scrubbing sideways
+      if (hs > 2 && !hb && this.drift < 0.3 && as > 0.002 && as < 1.2 && Math.abs(speed) > 1) {
+        const back = speed < 0 ? Math.PI : 0;                 // reversing: align with the tail instead
+        let err = Math.atan2(Math.sin(slip - back), Math.cos(slip - back));
+        const maxRot = (s.gripAssist ?? 3) * dt;
+        const th = Math.max(-maxRot, Math.min(maxRot, -err));
+        const c = Math.cos(th), sn = Math.sin(th);
+        const nv = { x: lv.x * c + lv.z * sn, y: lv.y, z: -lv.x * sn + lv.z * c };
+        b.setLinvel(nv, true);
+      }
 
       if (hs > 5 && !hb && as > 0.12 && as < s.spinAngle) {
         if (this.drift > 0.05) {

@@ -6,6 +6,7 @@ export const GEARBOX_PRESETS = {
   retro: { idle: 1000, limit: 7600, up: 7200, down: 4000, gears: [520, 350, 262, 205, 168], reverse: 480, shiftTime: 0.18 },
   quad: { idle: 1700, limit: 10500, up: 10000, down: 6200, gears: [1120, 760, 560, 430, 345], reverse: 950, shiftTime: 0.11 },
   buggy: { idle: 900, limit: 7000, up: 6600, down: 3600, gears: [470, 300, 220, 175], reverse: 450, shiftTime: 0.15 },
+  monster: { idle: 900, limit: 6800, up: 6400, down: 3300, gears: [320, 180], reverse: 320, shiftTime: 0.32 },
   truck: { idle: 750, limit: 6400, up: 6000, down: 3000, gears: [330, 215, 162, 132], reverse: 300, shiftTime: 0.28 },
 };
 

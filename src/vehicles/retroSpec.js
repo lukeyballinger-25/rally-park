@@ -14,8 +14,9 @@ export const RETRO_RALLY = {
   engine: { force: 3900, topSpeed: 45, reverseSpeed: 13 },
   turboLag: 0.9,              // seconds for the turbo to come on boost (power builds after you floor it)
   brake: 58, handbrake: 10,
-  steer: { max: 0.62, highSpeed: 0.2, driftLock: 0.55, rate: 6.0 },
+  steer: { max: 0.62, highSpeed: 0.27, driftLock: 0.55, rate: 6.0 },
   air: { pitch: 1.9, roll: 1.4, yaw: 0.8, damping: 1.0, level: 1.0 },
+  turnRate: 1.6,
   antiRoll: 7000,
   slideRecovery: 2.6,
   spinAngle: 1.4,

@@ -13,8 +13,8 @@ import { CarAudio } from './audio/carAudio.js';
 const params = new URLSearchParams(location.search);
 const quality = params.get('q') || localStorage.getItem('rp-quality') || 'high';
 const Q = quality === 'low'
-  ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200 }
-  : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500 };
+  ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200, smoke: 160 }
+  : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500, smoke: 420 };
 
 const qBtn = document.getElementById('quality');
 qBtn.textContent = `Quality: ${quality === 'low' ? 'Low' : 'High'}`;
@@ -80,6 +80,7 @@ const phys = await createPhysics(map);
 const { RAPIER, world } = phys;
 
 const dust = new Dust(scene, Q.dust);
+const smoke = new Dust(scene, Q.smoke, { color: 0xe9e9e6, grow: 3.4, rise: 0.7, drag: 1.6, alpha: 0.5 });   // tyre smoke
 const audio = new CarAudio();
 
 // ---------------------------------------------------------------- vehicles
@@ -248,6 +249,30 @@ function effects(dt) {
         dirty > 0.3 ? 1.3 : 0.8, dirty > 0.3 ? 1.6 : 0.8);
     }
   }
+  // tyre smoke: drifting, handbrake slides and wheelspin
+  {
+    const q = car.body.rotation();
+    const lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);      // car's left axis
+    const side = Math.abs(lv.x * lx + lv.z * lz);
+    let amt = Math.max(0, (side - 2.5) / 6) + car.drift * 0.6;
+    if (car.input.handbrake && speed > 4) amt += 0.6;
+    const spin = car.input.throttle && speed < 9 ? 0.8 * (1 - speed / 9) : 0;
+    amt = Math.min(1.5, amt + spin);
+    if (amt > 0.05) {
+      for (let i = 2; i < 4; i++) {
+        if (!v.wheelIsInContact(i)) continue;
+        const p = v.wheelContactPoint(i);
+        if (!p) continue;
+        const n = amt * 34 * dt;
+        const count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+        for (let k = 0; k < count; k++) {
+          smoke.emit(p.x + (Math.random() - 0.5) * 0.5, p.y + 0.25, p.z + (Math.random() - 0.5) * 0.5,
+            lv.x * 0.3 + (Math.random() - 0.5) * 2.5, 0.4 + Math.random() * 0.9, lv.z * 0.3 + (Math.random() - 0.5) * 2.5,
+            1.0 + spec.wheels.radius, 2.6);
+        }
+      }
+    }
+  }
   // landing puff + air time callout
   if (car.grounded > 0 && wasAir > 0.6) {
     const p = car.body.translation();
@@ -366,6 +391,7 @@ function frame(now) {
   effects(dt);
   soundUpdate(dt);
   dust.update(dt, renderer.domElement.height / Q.pixelRatio);
+  smoke.update(dt, renderer.domElement.height / Q.pixelRatio);
 
   const lv = car.body.linvel();
   if (flying) fly.update(dt);

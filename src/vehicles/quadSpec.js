@@ -13,8 +13,9 @@ export const QUAD = {
   grip: { front: 1.35, rear: 1.25, side: 1.0, handbrakeRear: 0.4, driftRear: 0.8 },
   engine: { force: 820, topSpeed: 32, reverseSpeed: 8 },     // per wheel if AWD (RWD doubles it on the rear)
   brake: 19, handbrake: 6,
-  steer: { max: 0.6, highSpeed: 0.22, driftLock: 0.55, rate: 6.5 },
+  steer: { max: 0.6, highSpeed: 0.3, driftLock: 0.55, rate: 6.5 },
   air: { pitch: 2.6, roll: 2.0, yaw: 1.0, damping: 1.2, level: 1.1 },
+  turnRate: 1.8,
   antiRoll: 2600,
   slideRecovery: 3.0,
   spinAngle: 1.4,

@@ -13,8 +13,9 @@ export const TROPHY_TRUCK = {
   grip: { front: 1.3, rear: 1.25, side: 1.0, handbrakeRear: 0.32, driftRear: 0.74 },
   engine: { force: 5400, topSpeed: 45, reverseSpeed: 13 },   // per wheel if AWD (RWD doubles it on the rear)
   brake: 95, handbrake: 16,
-  steer: { max: 0.55, highSpeed: 0.16, driftLock: 0.5, rate: 4.6 },
+  steer: { max: 0.55, highSpeed: 0.22, driftLock: 0.5, rate: 4.6 },
   air: { pitch: 1.5, roll: 1.0, yaw: 0.6, damping: 0.9, level: 1.3 },
+  turnRate: 1.15,
   antiRoll: 16000,
   slideRecovery: 3.0,
   spinAngle: 1.45,

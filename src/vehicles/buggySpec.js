@@ -13,8 +13,9 @@ export const BUGGY = {
   grip: { front: 1.3, rear: 1.3, side: 1.0, handbrakeRear: 0.42, driftRear: 0.78 },
   engine: { force: 1900, topSpeed: 38, reverseSpeed: 11 },   // per wheel if AWD (RWD doubles it on the rear)
   brake: 38, handbrake: 8,
-  steer: { max: 0.6, highSpeed: 0.2, driftLock: 0.55, rate: 6.0 },
+  steer: { max: 0.6, highSpeed: 0.27, driftLock: 0.55, rate: 6.0 },
   air: { pitch: 2.2, roll: 1.6, yaw: 0.8, damping: 1.1, level: 1.1 },
+  turnRate: 1.5,
   antiRoll: 5000,
   slideRecovery: 3.0,
   spinAngle: 1.45,

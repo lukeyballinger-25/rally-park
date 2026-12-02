@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 
 export class Dust {
-  constructor(scene, max = 400) {
+  constructor(scene, max = 400, o = {}) {
+    this.o = { color: 0xa88563, grow: 2.2, rise: 0.25, drag: 2.2, alpha: 0.55, ...o };
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
@@ -20,7 +21,7 @@ export class Dust {
 
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: true,
-      uniforms: { color: { value: new THREE.Color(0xa88563) }, scale: { value: innerHeight / 2 }, ...THREE.UniformsLib.fog },
+      uniforms: { color: { value: new THREE.Color(this.o.color) }, scale: { value: innerHeight / 2 }, ...THREE.UniformsLib.fog },
       vertexShader: `
         attribute float size; attribute float alpha; varying float vA; uniform float scale;
         #include <fog_pars_vertex>
@@ -63,14 +64,14 @@ export class Dust {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
       this.life[i] -= dt;
       const t = 1 - this.life[i] / this.total[i];             // 0 → 1 over its life
-      const drag = Math.exp(-dt * 2.2);
+      const drag = Math.exp(-dt * this.o.drag);
       this.vel[i * 3] *= drag; this.vel[i * 3 + 2] *= drag;
-      this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * drag + 0.25 * dt;   // slowly rises
+      this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * drag + this.o.rise * dt;   // slowly rises
       this.pos[i * 3] += this.vel[i * 3] * dt;
       this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
       this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
-      this.size[i] += dt * 2.2;                               // puffs grow
-      this.alpha[i] = Math.sin(Math.min(1, t * 4) * Math.PI / 2) * (1 - t) * 0.55;
+      this.size[i] += dt * this.o.grow;                       // puffs grow
+      this.alpha[i] = Math.sin(Math.min(1, t * 4) * Math.PI / 2) * (1 - t) * this.o.alpha;
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.size.needsUpdate = true;

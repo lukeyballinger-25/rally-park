@@ -55,6 +55,7 @@ export const ENGINE_PRESETS = {
   i5: { cyl: 5, amps: [1.0, 0.84, 1.1, 0.9, 1.02], header: 0.0047, bodyHz: 96, body2Hz: 330, turbo: true, pops: 2.4, pulseWidth: 0.27, gain: 1.1 },
   single: { cyl: 1, amps: [1.0], header: 0.0021, bodyHz: 150, body2Hz: 520, turbo: false, pops: 1.6, pulseWidth: 0.24, gain: 1.35 },
   boxer4: { cyl: 4, amps: [1.0, 0.78, 1.06, 0.84], header: 0.0034, bodyHz: 118, body2Hz: 430, turbo: false, pops: 1.3, pulseWidth: 0.26, gain: 1.25 },
+  v8blown: { cyl: 8, amps: [1.0, 0.68, 1.15, 0.8, 0.95, 1.12, 0.66, 1.06], header: 0.0072, bodyHz: 66, body2Hz: 230, turbo: true, pops: 1.6, pulseWidth: 0.2, gain: 1.45 },
   v8: { cyl: 8, amps: [1.0, 0.72, 1.12, 0.84, 0.95, 1.1, 0.7, 1.05], header: 0.0062, bodyHz: 78, body2Hz: 260, turbo: false, pops: 0.5, pulseWidth: 0.22, gain: 1.25 },
 };
 
