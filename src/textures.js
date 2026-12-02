@@ -157,7 +157,7 @@ export function tuftTextures(size = 128) {
   return { map: toTexture(col, { repeat: false }), alphaMap: toTexture(alp, { repeat: false, srgb: false }) };
 }
 
-export function bannerTexture() {
+export function bannerTexture(text = 'RALLY PARK') {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 128;
   const ctx = c.getContext('2d');
@@ -170,8 +170,8 @@ export function bannerTexture() {
     }
   }
   ctx.fillStyle = '#fff';
-  ctx.font = 'bold 84px system-ui, sans-serif';
+  ctx.font = `bold ${text.length > 11 ? 70 : 84}px system-ui, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('RALLY PARK', 512, 68);
+  ctx.fillText(text, 512, 68);
   return toTexture(c, { repeat: false });
 }

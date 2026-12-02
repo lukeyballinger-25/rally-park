@@ -52,11 +52,11 @@ envSky.scale.setScalar(1000);
 for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = su[k].value;
 envSky.material.uniforms.sunPosition.value.copy(sunDir);
 envScene.add(envSky);
-const envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4d5a34 }));
+const envGround = new THREE.Mesh(new THREE.CircleGeometry(2000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4d5a34 }));
 envGround.position.y = -2;
 envScene.add(envGround);
 const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
-scene.fog = new THREE.Fog(0xaec6df, 140, 620);
+scene.fog = quality === 'low' ? new THREE.Fog(0xaec6df, 170, 760) : new THREE.Fog(0xaec6df, 230, 1050);
 scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5b5236, 1.1));
 
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
@@ -129,7 +129,6 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
   if (e.code === 'KeyR') resetCar(false);
-  if (e.code === 'KeyV') switchVehicle();
   if (e.code === 'KeyC' && !flying) chase.cycle();
   if (e.code === 'KeyH') hintEl.classList.toggle('show');
   if (e.code === 'KeyF') {
@@ -312,7 +311,9 @@ function detectImpacts(pv, wasGrounded, airBefore) {
     sinceLanding = 0;
   }
   const dv = Math.hypot(v.x - pv.x, v.y - pv.y + 9.81 * STEP, v.z - pv.z);
-  if (dv > (sinceLanding < 0.35 ? 6 : 1.6)) audio.crash(Math.min(1, dv / 9));
+  const q = car.body.rotation(), upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+  // big landings wheels-down are soaked up by the suspension: thud, not crash
+  if (dv > (sinceLanding < 0.35 ? (upY > 0.55 ? 14 : 6) : 1.6)) audio.crash(Math.min(1, dv / 9));
 }
 
 const muteEl = document.getElementById('mute');
@@ -379,7 +380,8 @@ function frame(now) {
   // auto-recover: stuck upside down, fell off the world, or left the map
   const p = car.body.translation();
   if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
-  if (p.y < -30 || Math.abs(p.x) > 250 || Math.abs(p.z) > 250) resetCar(true);
+  const edge = map.size / 2 - 3;
+  if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) resetCar(true);
 
   // interpolate between physics steps for smooth motion
   const a = acc / STEP;
@@ -399,7 +401,11 @@ function frame(now) {
   if (MENU_STATES.has(state)) orbitCamera(dt);
   else if (state === 'playing') { if (flying) fly.update(dt); else chase.update(dt, carPos, carQuat, lv, car.speed); }
   updateSun();
+  map.update(camera.position);
+  const fogFar = scene.fog.far, fogNear = scene.fog.near;
+  scene.fog.near = 400; scene.fog.far = 1600;
   renderer.render(scene, camera);
+  scene.fog.near = fogNear; scene.fog.far = fogFar;
 
   kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
   frames++; fpsT += dt;
@@ -425,8 +431,9 @@ let garageIdx = vehicleIdx;
 let orbitA = 0.6;
 function orbitCamera(dt) {
   orbitA += dt * 0.045;
-  camera.position.set(Math.cos(orbitA) * 165, 62, Math.sin(orbitA) * 165);
-  camera.lookAt(0, 4, 0);
+  const o = map.menuOrbit;
+  camera.position.set(o.target[0] + Math.cos(orbitA) * o.radius, o.height, o.target[2] + Math.sin(orbitA) * o.radius);
+  camera.lookAt(o.target[0], o.target[1], o.target[2]);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
 }
 
@@ -504,8 +511,9 @@ function setState(s) {
 
 // map thumbnail for the map picker: one render from above
 {
-  camera.position.set(-150, 95, 150); camera.lookAt(0, 0, 0); camera.fov = 50; camera.updateProjectionMatrix();
+  camera.position.set(...map.thumbView.pos); camera.lookAt(...map.thumbView.look); camera.fov = 50; camera.updateProjectionMatrix();
   updateSun();
+  map.update(camera.position);
   renderer.render(scene, camera);
   ui.setMapThumb('green', renderer.domElement.toDataURL('image/jpeg', 0.8));
 }
@@ -516,4 +524,4 @@ if (savedName) ui.setName(savedName);
 setState(savedName ? 'menu' : 'name');
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { renderer, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

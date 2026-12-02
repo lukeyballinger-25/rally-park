@@ -5,7 +5,7 @@ const $ = (html) => { const t = document.createElement('template'); t.innerHTML 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const MAPS = [
-  { id: 'green', name: 'Green Field', desc: 'Dirt loop, jump park and ramps', available: true },
+  { id: 'green', name: 'Green Field', desc: 'Mega ramps, jump park, bowl and a dirt loop', available: true },
   { id: 'canyon', name: 'Canyon Jump', desc: 'Coming soon', available: false },
 ];
 

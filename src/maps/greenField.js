@@ -1,331 +1,190 @@
-// Map 1: Green Field — rolling grass bowl with a dirt loop track, dirt jumps,
-// a central jump park and wooden kickers. Everything is generated in code.
+// Map 1: Green Field — a big free-drive meadow. The shapes (heights, jumps, zones) live in
+// greenFieldLayout.js; this file turns them into meshes, trees, grass and props.
 //
-// The height grid (heights, N x N, 1 m spacing) is the single source of truth:
-// the rendered terrain samples it, and the physics heightfield will use it too.
+// The map is split into 192 m tiles so far-away grass and trees can be skipped each frame.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fbm, smoothstep, lerp, makeRng } from '../noise.js';
+import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
+import { generate, SIZE, HALF, N, HUB, BOWL, WOOD_RAMPS } from './greenFieldLayout.js';
 
-export const SIZE = 512;            // metres across
-export const N = SIZE + 1;          // grid points per side (1 m spacing)
-const HALF = SIZE / 2;
-
-// ---------------------------------------------------------------- jump shapes
-// u = metres along the direction of travel. Each returns a height in metres.
-const ease = (t) => t * t * (3 - 2 * t);
-
-function kickerH(u, len, h) {                 // curved take-off, lip at u = len
-  if (u <= 0) return 0;
-  if (u <= len) return h * (u / len) ** 2;
-  const back = Math.max(1.5, h * 0.9);
-  if (u <= len + back) return h * (1 - ease((u - len) / back));
-  return 0;
-}
-function landingH(u, deckAt, h, top, slope) { // steep face, flat deck, long down-slope
-  const face = Math.max(1.5, h * 0.9);
-  const a = u - (deckAt - face);
-  if (a <= 0) return 0;
-  if (a <= face) return h * ease(a / face);
-  if (a <= face + top) return h;
-  if (a <= face + top + slope) return h * (1 - ease((a - face - top) / slope));
-  return 0;
-}
-
-const Shape = {
-  double: ({ len, h, gap, landH = h * 0.9, top = 1.5, slope }) => ({
-    length: len + gap + top + slope, h,
-    f: (u) => Math.max(kickerH(u, len, h), landingH(u, len + gap, landH, top, slope)),
-  }),
-  table: ({ len, h, top, slope }) => ({
-    length: len + top + slope, h,
-    f: (u) => (u <= 0 ? 0 : u <= len ? h * (u / len) ** 2 : u <= len + top ? h
-      : u <= len + top + slope ? h * (1 - ease((u - len - top) / slope)) : 0),
-  }),
-  rollers: ({ n, w, h }) => ({
-    length: n * w, h,
-    f: (u) => (u <= 0 || u >= n * w ? 0 : h * 0.5 * (1 - Math.cos((2 * Math.PI * u) / w))),
-  }),
+const TILE = 192, TN = SIZE / TILE;
+const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
+const tileOf = (x, z) => {
+  const tx = Math.min(TN - 1, Math.max(0, Math.floor((x + HALF) / TILE)));
+  const tz = Math.min(TN - 1, Math.max(0, Math.floor((z + HALF) / TILE)));
+  return tz * TN + tx;
 };
+const tileCentre = (t) => [-HALF + (t % TN + 0.5) * TILE, -HALF + (Math.floor(t / TN) + 0.5) * TILE];
 
-// ---------------------------------------------------------------- layout
-const TRACK_RADII = [132, 118, 140, 124, 100, 122, 146, 128, 108, 134, 150, 120];
-const TRACK_HALF_WIDTH = 5;
-
-// `at` = fraction of the lap where the feature starts
-const TRACK_FEATURES = [
-  { at: 0.07, s: Shape.rollers({ n: 7, w: 7, h: 0.7 }) },
-  { at: 0.17, s: Shape.double({ len: 9, h: 2.2, gap: 10, slope: 11 }) },
-  { at: 0.31, s: Shape.table({ len: 10, h: 2.4, top: 14, slope: 12 }) },
-  { at: 0.46, s: Shape.double({ len: 12, h: 3.2, gap: 16, landH: 2.8, slope: 16 }) },
-  { at: 0.62, s: Shape.rollers({ n: 9, w: 6, h: 0.6 }) },
-  { at: 0.74, s: Shape.table({ len: 7, h: 1.6, top: 7, slope: 9 }) },
-  { at: 0.86, s: Shape.double({ len: 10, h: 2.6, gap: 12, slope: 12 }) },
-];
-
-// Jump park in the middle. a = heading in radians (0 = +x), w = half width.
-const PARK_FEATURES = [
-  { x: -42, z: -4, a: 0, w: 7, s: Shape.table({ len: 14, h: 4.2, top: 20, slope: 20 }) }, // the mega table
-  { x: 28, z: -38, a: Math.PI, w: 5.5, s: Shape.double({ len: 9, h: 2.4, gap: 11, slope: 12 }) },
-  { x: -30, z: 42, a: 0.3, w: 5.5, s: Shape.double({ len: 8, h: 2.0, gap: 9, slope: 10 }) },
-  { x: 40, z: 30, a: -Math.PI / 2, w: 4.5, s: Shape.rollers({ n: 5, w: 6, h: 0.8 }) },
-];
-
-const WOOD_RAMPS = [
-  { x: 62, z: -8, a: Math.PI, L: 7, W: 4, H: 2.2 },
-  { x: -64, z: 22, a: 0, L: 6, W: 3.5, H: 1.7 },
-  { x: -30, z: -64, a: Math.PI / 2, L: 7, W: 4, H: 2.4 },
-];
-
-// ---------------------------------------------------------------- base terrain
-function baseHeight(x, z) {
-  const r = Math.hypot(x, z);
-  const rr = r + fbm(x * 0.006 + 5, z * 0.006 - 3, 3, 7) * 22;
-  const ring = smoothstep(178, 250, rr);                               // hills around the edge
-  const hills = ring * (18 + fbm(x * 0.011, z * 0.011, 4, 3) * 16) + ring * ring * 14;
-  const play = fbm(x * 0.007, z * 0.007, 4, 1) * 2.6 * smoothstep(55, 105, r); // gentle rolls, flat park
-  const micro = fbm(x * 0.09, z * 0.09, 2, 9) * 0.1;
-  return play + hills + micro;
-}
-
-// ---------------------------------------------------------------- build
 export function buildGreenField({ quality = 'high' } = {}) {
   const low = quality === 'low';
+  const L = generate();
+  const { heights, dirt, heightAt, gridIndex } = L;
   const rng = makeRng(2024);
   const group = new THREE.Group();
-
-  // --- track centre line
-  const ctrl = TRACK_RADII.map((r, i) => {
-    const a = (i / TRACK_RADII.length) * Math.PI * 2;
-    return new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
-  });
-  const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal');
-  const SEG = 420;
-  const pts = curve.getSpacedPoints(SEG);
-  const sAcc = new Float32Array(SEG + 1);
-  for (let i = 1; i <= SEG; i++) sAcc[i] = sAcc[i - 1] + pts[i].distanceTo(pts[i - 1]);
-  const LAP = sAcc[SEG];
-
-  const trackProfile = (s) => {
-    let h = 0;
-    for (const f of TRACK_FEATURES) {
-      const u = s - f.at * LAP;
-      if (u > 0 && u < f.s.length) h = Math.max(h, f.s.f(u));
-    }
-    return h;
+  const Hg = (j, i) => heights[Math.min(N - 1, Math.max(0, i)) * N + Math.min(N - 1, Math.max(0, j))];
+  const slopeAt = (j, i) => {
+    const nx = -(Hg(j + 1, i) - Hg(j - 1, i)) / 2, nz = -(Hg(j, i + 1) - Hg(j, i - 1)) / 2;
+    return 1 - 1 / Math.hypot(nx, 1, nz);
   };
 
-  // bucket track segments for fast nearest-segment lookup
-  const R = 14, CELL = 16, GB = SIZE / CELL;
-  const buckets = Array.from({ length: GB * GB }, () => []);
-  for (let i = 0; i < SEG; i++) {
-    const A = pts[i], B = pts[i + 1];
-    const x0 = Math.floor((Math.min(A.x, B.x) - R + HALF) / CELL), x1 = Math.floor((Math.max(A.x, B.x) + R + HALF) / CELL);
-    const z0 = Math.floor((Math.min(A.z, B.z) - R + HALF) / CELL), z1 = Math.floor((Math.max(A.z, B.z) + R + HALF) / CELL);
-    for (let bz = Math.max(0, z0); bz <= Math.min(GB - 1, z1); bz++)
-      for (let bx = Math.max(0, x0); bx <= Math.min(GB - 1, x1); bx++) buckets[bz * GB + bx].push(i);
-  }
-  const near = { d: 0, s: 0, px: 0, pz: 0 };
-  function nearestTrack(x, z) {
-    const bx = Math.floor((x + HALF) / CELL), bz = Math.floor((z + HALF) / CELL);
-    if (bx < 0 || bz < 0 || bx >= GB || bz >= GB) return false;
-    const list = buckets[bz * GB + bx];
-    let best = Infinity;
-    for (const i of list) {
-      const A = pts[i], B = pts[i + 1];
-      const ex = B.x - A.x, ez = B.z - A.z;
-      const len2 = ex * ex + ez * ez;
-      let t = ((x - A.x) * ex + (z - A.z) * ez) / len2;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const px = A.x + ex * t, pz = A.z + ez * t;
-      const d2 = (x - px) ** 2 + (z - pz) ** 2;
-      if (d2 < best) { best = d2; near.s = sAcc[i] + t * Math.sqrt(len2); near.px = px; near.pz = pz; }
-    }
-    near.d = Math.sqrt(best);
-    return best < R * R;
-  }
-
-  // --- height grid + masks
-  const heights = new Float32Array(N * N);
-  const dirt = new Float32Array(N * N);     // 0..1 dirt amount
-  const trackDist = new Float32Array(N * N).fill(999);
-  const parkPre = PARK_FEATURES.map((f) => ({ ...f, c: Math.cos(f.a), sn: Math.sin(f.a) }));
-
-  for (let i = 0; i < N; i++) {
-    const z = -HALF + i;
-    for (let j = 0; j < N; j++) {
-      const x = -HALF + j;
-      const k = i * N + j;
-      let h = baseHeight(x, z);
-      let d = 0;
-
-      if (nearestTrack(x, z)) {
-        trackDist[k] = near.d;
-        const bed = baseHeight(near.px, near.pz) - 0.18;
-        h = lerp(h, bed, 1 - smoothstep(5.5, 12, near.d));
-        const lat = 1 - smoothstep(4.2, 7.2, near.d);
-        if (lat > 0) h += trackProfile(near.s) * lat;
-        const edge = fbm(x * 0.3, z * 0.3, 2, 33) * 1.4;
-        d = 1 - smoothstep(TRACK_HALF_WIDTH, TRACK_HALF_WIDTH + 2.5, near.d + edge);
-      }
-
-      for (const f of parkPre) {
-        const dx = x - f.x, dz = z - f.z;
-        const u = dx * f.c + dz * f.sn;
-        if (u < -4 || u > f.s.length + 4) continue;
-        const v = Math.abs(-dx * f.sn + dz * f.c);
-        const side = Math.max(2.5, f.s.h * 0.8);
-        if (v > f.w + side + 3) continue;
-        h += f.s.f(u) * (1 - smoothstep(f.w, f.w + side, v));
-        const edge = fbm(x * 0.3, z * 0.3, 2, 34) * 1.2;
-        const du = u < 0 ? -u : u > f.s.length ? u - f.s.length : 0;
-        d = Math.max(d, 1 - smoothstep(f.w + side * 0.6, f.w + side + 2, v + du * 1.5 + edge));
-      }
-
-      heights[k] = h;
-      dirt[k] = d;
-    }
-  }
-
-  // flat pads under the wooden ramps
-  for (const r of WOOD_RAMPS) {
-    const c = Math.cos(r.a), s = Math.sin(r.a);
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const x = -HALF + j, z = -HALF + i;
-      const dx = x - r.x, dz = z - r.z;
-      const u = dx * c + dz * s, v = Math.abs(-dx * s + dz * c);
-      if (u < -6 || u > r.L + 6 || v > r.W / 2 + 6) continue;
-      const k = i * N + j;
-      const du = u < 0 ? -u : u > r.L ? u - r.L : 0;
-      const dv = Math.max(0, v - r.W / 2);
-      const w = 1 - smoothstep(1, 5, Math.hypot(du, dv));
-      dirt[k] = Math.max(dirt[k], w * 0.85);
-    }
-  }
-
-  const heightAt = (x, z) => {
-    const fx = Math.min(Math.max(x + HALF, 0), SIZE - 1e-4), fz = Math.min(Math.max(z + HALF, 0), SIZE - 1e-4);
-    const j = Math.floor(fx), i = Math.floor(fz), tx = fx - j, tz = fz - i;
-    const k = i * N + j;
-    const a = heights[k], b = heights[k + 1], c = heights[k + N], d = heights[k + N + 1];
-    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
-  };
-  const gridIndex = (x, z) => {
-    const j = Math.round(x + HALF), i = Math.round(z + HALF);
-    if (i < 0 || j < 0 || i >= N || j >= N) return -1;
-    return i * N + j;
-  };
-
-  // --- normals + slope
-  const normals = new Float32Array(N * N * 3);
-  const slope = new Float32Array(N * N);
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-    const k = i * N + j;
-    const hl = heights[i * N + Math.max(0, j - 1)], hr = heights[i * N + Math.min(N - 1, j + 1)];
-    const hu = heights[Math.max(0, i - 1) * N + j], hd = heights[Math.min(N - 1, i + 1) * N + j];
-    let nx = -(hr - hl) / 2, ny = 1, nz = -(hd - hu) / 2;
-    const l = Math.hypot(nx, ny, nz);
-    nx /= l; ny /= l; nz /= l;
-    normals[k * 3] = nx; normals[k * 3 + 1] = ny; normals[k * 3 + 2] = nz;
-    slope[k] = 1 - ny;
-  }
-
-  // --- terrain mesh
-  const step = low ? 2 : 1;
-  const seg = SIZE / step;
-  const tgeo = new THREE.PlaneGeometry(SIZE, SIZE, seg, seg);
-  tgeo.rotateX(-Math.PI / 2);
-  const pos = tgeo.attributes.position, nrm = tgeo.attributes.normal;
-  const splat = new Float32Array(pos.count * 3);
-  for (let i = 0; i <= seg; i++) for (let j = 0; j <= seg; j++) {
-    const v = i * (seg + 1) + j, k = i * step * N + j * step;
-    const x = -HALF + j * step, z = -HALF + i * step;
-    pos.setY(v, heights[k]);
-    nrm.setXYZ(v, normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]);
-    const r = Math.hypot(x, z);
-    const rock = smoothstep(0.16, 0.32, slope[k] + fbm(x * 0.05, z * 0.05, 2, 71) * 0.08) * smoothstep(150, 190, r) * (1 - dirt[k]);
-    splat[v * 3] = dirt[k];
-    splat[v * 3 + 1] = rock;
-    splat[v * 3 + 2] = smoothstep(-0.1, 0.45, fbm(x * 0.012, z * 0.012, 3, 81)); // dry grass patches
-  }
-  tgeo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
-  tgeo.computeBoundingSphere();
-
+  // ---------------------------------------------------------------- terrain tiles
+  // Each tile has a detailed mesh for close up and a coarse one for far away. A short skirt
+  // hangs off every tile edge so you never see gaps where a detailed tile meets a coarse one.
   const terrainMat = makeTerrainMaterial();
-  const terrain = new THREE.Mesh(tgeo, terrainMat);
-  terrain.receiveShadow = true;
-  terrain.name = 'terrain';
-  group.add(terrain);
-
-  // --- placement helpers
-  const isClear = (x, z, margin = 0) => {
-    const k = gridIndex(x, z);
-    if (k < 0) return false;
-    if (dirt[k] > 0.02 || trackDist[k] < 9 + margin) return false;
-    for (const f of parkPre) {
-      const dx = x - f.x, dz = z - f.z;
-      const u = dx * f.c + dz * f.sn, v = Math.abs(-dx * f.sn + dz * f.c);
-      if (u > -8 - margin && u < f.s.length + 8 + margin && v < f.w + 8 + margin) return false;
+  const terrainTiles = [];
+  function tileMesh(tx, tz, step) {
+    const seg = TILE / step, row = seg + 1, count = row * row + row * 4;
+    const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), splat = new Float32Array(count * 3);
+    const index = [];
+    const vert = (v, j, i, drop = 0) => {
+      const x = -HALF + j, z = -HALF + i, k = i * N + j;
+      pos[v * 3] = x; pos[v * 3 + 1] = heights[k] - drop; pos[v * 3 + 2] = z;
+      let nx = -(Hg(j + 1, i) - Hg(j - 1, i)) / 2, ny = 1, nz = -(Hg(j, i + 1) - Hg(j, i - 1)) / 2;
+      const l = Math.hypot(nx, ny, nz);
+      nrm[v * 3] = nx / l; nrm[v * 3 + 1] = ny / l; nrm[v * 3 + 2] = nz / l;
+      const slope = 1 - ny / l;
+      const rock = smoothstep(0.22, 0.4, slope + fbm(x * 0.05, z * 0.05, 2, 71) * 0.08) * smoothstep(640, 700, superR(x, z)) * (1 - dirt[k]);
+      splat[v * 3] = dirt[k];
+      splat[v * 3 + 1] = rock;
+      splat[v * 3 + 2] = smoothstep(-0.1, 0.45, fbm(x * 0.012, z * 0.012, 3, 81));
+    };
+    for (let r = 0; r <= seg; r++) for (let c = 0; c <= seg; c++) vert(r * row + c, tx * TILE + c * step, tz * TILE + r * step);
+    for (let r = 0; r < seg; r++) for (let c = 0; c < seg; c++) {
+      const a = r * row + c, b = a + 1, d = a + row, e = d + 1;
+      index.push(a, d, b, b, d, e);
     }
-    for (const r of WOOD_RAMPS) if (Math.hypot(x - r.x, z - r.z) < 14 + margin) return false;
-    return true;
+    // skirts: each edge gets a row of vertices 3 m lower (both windings, so it shows from either side)
+    let v = row * row;
+    const edges = [[(t) => [t, 0]], [(t) => [seg, t]], [(t) => [t, seg]], [(t) => [0, t]]];
+    for (const [rc] of edges) {
+      const start = v;
+      for (let t = 0; t <= seg; t++) { const [c, r] = rc(t); vert(v++, tx * TILE + c * step, tz * TILE + r * step, 3); }
+      for (let t = 0; t < seg; t++) {
+        const [c0, r0] = rc(t), [c1, r1] = rc(t + 1);
+        const a = r0 * row + c0, b = r1 * row + c1, d = start + t, e = start + t + 1;
+        index.push(a, d, b, b, d, e, a, b, d, b, e, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, v * 3), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm.subarray(0, v * 3), 3));
+    geo.setAttribute('splat', new THREE.BufferAttribute(splat.subarray(0, v * 3), 3));
+    geo.setIndex(index);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, terrainMat);
+    mesh.receiveShadow = true;
+    mesh.name = 'terrain';
+    return mesh;
+  }
+  for (let tz = 0; tz < TN; tz++) for (let tx = 0; tx < TN; tx++) {
+    const near = tileMesh(tx, tz, low ? 3 : 2), far = tileMesh(tx, tz, 8);
+    far.visible = false;
+    group.add(near, far);
+    terrainTiles.push({ near, far, t: tz * TN + tx });
+  }
+  const NEAR_TERRAIN = low ? 230 : 330;
+
+  // ---------------------------------------------------------------- placement helpers
+  const clear = (x, z, slopeMax = 0.35) => {
+    const k = gridIndex(x, z);
+    if (k < 0 || dirt[k] > 0.02 || L.isReserved(x, z)) return false;
+    return slopeAt(Math.round(x + HALF), Math.round(z + HALF)) < slopeMax;
   };
 
-  // --- trees
-  const trees = [];
-  const pine = makePine(), broad = makeBroadleaf();
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
-  const pinePos = [], broadPos = [];
-  const ringCount = low ? 450 : 950;
-  for (let n = 0, tries = 0; n < ringCount && tries < 20000; tries++) {
-    const x = (rng() - 0.5) * SIZE * 0.98, z = (rng() - 0.5) * SIZE * 0.98;
-    const r = Math.hypot(x, z);
-    if (r < 158 || !isClear(x, z, 4)) continue;
-    const dens = smoothstep(150, 200, r) * (0.55 + 0.45 * fbm(x * 0.02, z * 0.02, 2, 5));
-    if (rng() > dens) continue;
-    (rng() < 0.7 ? pinePos : broadPos).push([x, z, 0.8 + rng() * 0.7]);
-    n++;
-  }
-  for (let c = 0; c < 10; c++) {                      // a few clumps out in the field
-    const a = rng() * Math.PI * 2, r = 70 + rng() * 85;
-    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    const count = 3 + Math.floor(rng() * 6);
-    for (let t = 0; t < count; t++) {
-      const x = cx + (rng() - 0.5) * 18, z = cz + (rng() - 0.5) * 18;
-      if (!isClear(x, z, 6)) continue;
-      (rng() < 0.5 ? pinePos : broadPos).push([x, z, 0.75 + rng() * 0.6]);
+  // per-tile instancing so far tiles can be hidden
+  const tiled = [];          // { mesh, t, dist }
+  function instanceByTile(geo, mat, list, place, { shadow = true, dist = Infinity, lod = null } = {}) {
+    const byTile = new Map();
+    for (const item of list) {
+      const t = tileOf(item[0], item[1]);
+      if (!byTile.has(t)) byTile.set(t, []);
+      byTile.get(t).push(item);
+    }
+    const m = new THREE.Matrix4(), col = new THREE.Color();
+    for (const [t, items] of byTile) {
+      const im = new THREE.InstancedMesh(geo, mat, items.length);
+      items.forEach((it, i) => { place(it, m, col); im.setMatrixAt(i, m); im.setColorAt(i, col); });
+      im.castShadow = shadow; im.receiveShadow = true;
+      im.computeBoundingSphere();
+      group.add(im);
+      if (!lod) { tiled.push({ mesh: im, t, min: 0, dist }); continue; }
+      // simpler copy for far away, sharing the same placements
+      const far = new THREE.InstancedMesh(lod.geo, mat, items.length);
+      far.instanceMatrix = im.instanceMatrix; far.instanceColor = im.instanceColor;
+      far.castShadow = false; far.receiveShadow = false;
+      far.computeBoundingSphere();
+      group.add(far);
+      tiled.push({ mesh: im, t, min: 0, dist: lod.dist }, { mesh: far, t, min: lod.dist, dist });
     }
   }
-  for (const [geo, list, radius] of [[pine, pinePos, 0.45], [broad, broadPos, 0.5]]) {
-    const im = new THREE.InstancedMesh(geo, treeMat, list.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-    list.forEach(([x, z, s], idx) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2);
-      m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.2, z), q, new THREE.Vector3(s, s * (0.9 + rng() * 0.25), s));
-      im.setMatrixAt(idx, m);
+
+  // ---------------------------------------------------------------- trees
+  const trees = [];
+  {
+    const pine = makePine(), broad = makeBroadleaf();
+    const pineFar = makePine(true), broadFar = makeBroadleaf(true);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
+    const pines = [], broads = [];
+    const add = (x, z, s, pineChance) => {
+      (rng() < pineChance ? pines : broads).push([x, z, s]);
+      trees.push({ x, z, r: (pineChance > 0.5 ? 0.45 : 0.5) * s });
+    };
+    // forest round the edge, thinning out up the mountains
+    const want = low ? 1500 : 2800;
+    for (let n = 0, tries = 0; n < want && tries < 60000; tries++) {
+      const x = (rng() - 0.5) * SIZE * 0.99, z = (rng() - 0.5) * SIZE * 0.99;
+      const rn = superR(x, z) + fbm(x * 0.006, z * 0.006, 2, 12) * 50;
+      if (rn < 610 || !clear(x, z, 0.45)) continue;
+      const dens = smoothstep(610, 650, rn) * (1 - smoothstep(740, 800, rn) * 0.7) * (0.45 + 0.55 * fbm(x * 0.02, z * 0.02, 2, 5) + 0.3);
+      if (rng() > dens) continue;
+      add(x, z, 0.8 + rng() * 0.75, 0.75);
+      n++;
+    }
+    // groves out in the meadows
+    for (let c = 0, tries = 0; c < (low ? 22 : 30) && tries < 500; tries++) {
+      const cx = (rng() - 0.5) * 1100, cz = (rng() - 0.5) * 1100;
+      if (superR(cx, cz) > 560 || !clear(cx, cz)) continue;
+      const count = 4 + Math.floor(rng() * 9), pineChance = rng();
+      for (let t = 0; t < count; t++) {
+        const x = cx + (rng() - 0.5) * 34, z = cz + (rng() - 0.5) * 34;
+        if (clear(x, z)) add(x, z, 0.75 + rng() * 0.6, pineChance);
+      }
+      c++;
+    }
+    // a few lone trees
+    for (let n = 0, tries = 0; n < 50 && tries < 3000; tries++) {
+      const x = (rng() - 0.5) * 1100, z = (rng() - 0.5) * 1100;
+      if (superR(x, z) > 570 || !clear(x, z)) continue;
+      add(x, z, 0.9 + rng() * 0.6, 0.3);
+      n++;
+    }
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    const place = ([x, z, s], m, col) => {
+      q.setFromAxisAngle(up, rng() * Math.PI * 2);
+      m.compose(p.set(x, heightAt(x, z) - 0.2, z), q, sc.set(s, s * (0.9 + rng() * 0.25), s));
       col.setHSL(0, 0, 0.82 + rng() * 0.3);
-      im.setColorAt(idx, col);
-      trees.push({ x, z, r: radius * s });
-    });
-    im.castShadow = true;
-    im.receiveShadow = true;
-    group.add(im);
+    };
+    const far = low ? 700 : 1000;
+    const nearDist = low ? 160 : 240;
+    instanceByTile(pine, mat, pines, place, { dist: far, lod: { geo: pineFar, dist: nearDist } });
+    instanceByTile(broad, mat, broads, place, { dist: far, lod: { geo: broadFar, dist: nearDist } });
   }
 
-  // --- rocks
+  // ---------------------------------------------------------------- rocks
   const rocks = [];
   {
     const geo = makeRock();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
     const list = [];
-    for (let tries = 0; list.length < (low ? 120 : 220) && tries < 8000; tries++) {
-      const x = (rng() - 0.5) * SIZE * 0.95, z = (rng() - 0.5) * SIZE * 0.95;
-      const r = Math.hypot(x, z);
-      if (r < 75 || !isClear(x, z, 2)) continue;
-      if (r < 160 && rng() > 0.25) continue;
-      list.push([x, z, r < 160 ? 0.4 + rng() * 0.8 : 0.8 + rng() * 2.4]);
+    for (let tries = 0; list.length < (low ? 220 : 420) && tries < 20000; tries++) {
+      const x = (rng() - 0.5) * SIZE * 0.97, z = (rng() - 0.5) * SIZE * 0.97;
+      const rn = superR(x, z);
+      if (!clear(x, z, 0.9)) continue;
+      if (rn < 600 && rng() > 0.06) continue;           // mostly up in the hills, a few in the field
+      list.push([x, z, rn < 600 ? 0.4 + rng() * 0.7 : 0.9 + rng() * 2.8]);
     }
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
@@ -341,61 +200,59 @@ export function buildGreenField({ quality = 'high' } = {}) {
     group.add(im);
   }
 
-  // --- grass tufts
+  // ---------------------------------------------------------------- grass tufts (near tiles only)
   {
     const geo = makeTuftGeometry();
     const mat = new THREE.MeshStandardMaterial({ ...TX.tuftTextures(), alphaTest: 0.45, roughness: 1 });
-    const want = low ? 6000 : 22000;
+    const perTile = low ? 1100 : 3000;
     const list = [];
-    for (let tries = 0; list.length < want && tries < want * 6; tries++) {
-      const x = (rng() - 0.5) * SIZE * 0.95, z = (rng() - 0.5) * SIZE * 0.95;
-      const r = Math.hypot(x, z);
-      if (r > 235) continue;
-      const k = gridIndex(x, z);
-      if (k < 0 || dirt[k] > 0.01 || slope[k] > 0.2) continue;
-      const patch = fbm(x * 0.04, z * 0.04, 3, 99);
-      if (rng() > smoothstep(-0.25, 0.35, patch) * (r < 200 ? 1 : 0.5)) continue;
-      list.push([x, z]);
+    for (let t = 0; t < TN * TN; t++) {
+      const [cx, cz] = tileCentre(t);
+      for (let n = 0, tries = 0; n < perTile && tries < perTile * 3; tries++) {
+        const x = cx + (rng() - 0.5) * TILE, z = cz + (rng() - 0.5) * TILE;
+        if (superR(x, z) > 700) continue;
+        const k = gridIndex(x, z);
+        if (k < 0 || dirt[k] > 0.01 || slopeAt(Math.round(x + HALF), Math.round(z + HALF)) > 0.2) continue;
+        if (rng() > smoothstep(-0.25, 0.35, fbm(x * 0.04, z * 0.04, 3, 99))) continue;
+        list.push([x, z]);
+        n++;
+      }
     }
-    const im = new THREE.InstancedMesh(geo, mat, list.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-    list.forEach(([x, z], idx) => {
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    instanceByTile(geo, mat, list, ([x, z], m, col) => {
       const s = 0.55 + rng() * 0.75;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2);
-      m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.05, z), q, new THREE.Vector3(s, s * (0.7 + rng() * 0.6), s));
-      im.setMatrixAt(idx, m);
+      q.setFromAxisAngle(up, rng() * Math.PI * 2);
+      m.compose(p.set(x, heightAt(x, z) - 0.05, z), q, sc.set(s, s * (0.7 + rng() * 0.6), s));
       const dry = smoothstep(-0.1, 0.45, fbm(x * 0.012, z * 0.012, 3, 81));
       col.setRGB(0.85 + dry * 0.35, 0.9 + dry * 0.1, 0.7 - dry * 0.15);
-      im.setColorAt(idx, col);
-    });
-    group.add(im);
+    }, { shadow: false, dist: low ? 150 : 240 });
   }
 
-  // --- hay bales on the outside of track corners
+  // ---------------------------------------------------------------- hay bales
+  const baleSpots = [];
+  {
+    // ring round the hub, with gaps where the paths leave
+    const exits = L.paths.map((p) => Math.atan2(p.pts[12][1] - HUB.z, p.pts[12][0] - HUB.x));
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 18) {
+      if (exits.some((e) => Math.abs(Math.atan2(Math.sin(a - e), Math.cos(a - e))) < 0.3)) continue;
+      const r = HUB.r + 4;
+      baleSpots.push([HUB.x + Math.cos(a) * r, HUB.z + Math.sin(a) * r, a + Math.PI / 2]);
+    }
+    // start gates on the mega ridge and the park lines
+    const topX = L.RIDGE.x + L.RIDGE.up + L.RIDGE.top * 0.15;
+    for (const lane of L.MEGA_LANES) for (const s of [-1, 1]) baleSpots.push([topX, lane.z + s * 12, 0], [topX + 2, lane.z + s * 13.6, 0]);
+    for (const st of L.parkStarts) for (const s of [-1, 1]) baleSpots.push([st.x + s * 10, L.PARK_Z + 2, Math.PI / 2]);
+  }
   const bales = [];
-  let baleMesh = null;
+  let baleMesh;
   {
     const geo = new THREE.CylinderGeometry(0.7, 0.7, 1.3, 16);
     geo.rotateZ(Math.PI / 2);
-    const tex = TX.strawTexture();
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
-    const list = [];
-    for (let i = 0; i < SEG - 6; i += 3) {
-      const t1x = pts[i + 2].x - pts[i].x, t1z = pts[i + 2].z - pts[i].z;
-      const t2x = pts[i + 6].x - pts[i + 4].x, t2z = pts[i + 6].z - pts[i + 4].z;
-      const l1 = Math.hypot(t1x, t1z), l2 = Math.hypot(t2x, t2z);
-      const cross = (t1x * t2z - t1z * t2x) / (l1 * l2);
-      if (Math.abs(cross) < 0.03 || trackProfile(sAcc[i + 3]) > 0.05) continue;
-      const tx = t1x / l1, tz = t1z / l1;
-      const ox = cross > 0 ? tz : -tz, oz = cross > 0 ? -tx : tx;
-      const P = pts[i + 3];
-      const x = P.x + ox * 8.4, z = P.z + oz * 8.4;
-      list.push([x, z, Math.atan2(tx, tz)]);
-    }
-    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    const mat = new THREE.MeshStandardMaterial({ map: TX.strawTexture(), roughness: 1 });
+    const im = new THREE.InstancedMesh(geo, mat, baleSpots.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-    list.forEach(([x, z, yaw], idx) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI / 2 + (rng() - 0.5) * 0.3);
+    baleSpots.forEach(([x, z, yaw], idx) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (rng() - 0.5) * 0.3);
       const y = heightAt(x, z) + 0.68;
       m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
       im.setMatrixAt(idx, m);
@@ -408,7 +265,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
     group.add(im);
   }
 
-  // --- wooden kicker ramps
+  // ---------------------------------------------------------------- wooden kickers
   const ramps = [];
   {
     const wood = TX.woodTexture();
@@ -437,51 +294,67 @@ export function buildGreenField({ quality = 'high' } = {}) {
     }
   }
 
-  // --- start banner across the track
-  const startS = 6;
-  const sp = curve.getPointAt(startS / LAP), st = curve.getTangentAt(startS / LAP);
-  {
-    const yaw = Math.atan2(st.x, st.z);
-    const lx = st.z, lz = -st.x; // sideways
-    const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 6, 10);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.6, metalness: 0.4 });
-    for (const sgn of [-1, 1]) {
-      const x = sp.x + lx * 7.5 * sgn, z = sp.z + lz * 7.5 * sgn;
+  // ---------------------------------------------------------------- banners
+  const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 6, 10);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.6, metalness: 0.4 });
+  function banner(x, z, yaw, text) {         // yaw = direction you drive through it
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);   // sideways
+    let gy = Infinity;
+    for (const s of [-1, 1]) {
+      const px = x + sx * 7.5 * s, pz = z + sz * 7.5 * s;
       const post = new THREE.Mesh(postGeo, postMat);
-      post.position.set(x, heightAt(x, z) + 3, z);
+      post.position.set(px, heightAt(px, pz) + 3, pz);
       post.castShadow = true;
       group.add(post);
+      gy = Math.min(gy, heightAt(px, pz));
     }
-    const bannerMat = new THREE.MeshStandardMaterial({ map: TX.bannerTexture(), roughness: 0.8 });
-    for (const flip of [0, Math.PI]) {             // readable from both sides
-      const banner = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), bannerMat);
-      banner.position.set(sp.x, heightAt(sp.x, sp.z) + 5.1, sp.z);
-      banner.rotation.y = yaw + flip;
-      banner.castShadow = true;
-      group.add(banner);
+    const mat = new THREE.MeshStandardMaterial({ map: TX.bannerTexture(text), roughness: 0.8 });
+    for (const flip of [0, Math.PI]) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), mat);
+      b.position.set(x, Math.max(gy, heightAt(x, z)) + 5.1, z);
+      b.rotation.y = yaw + flip;
+      b.castShadow = true;
+      group.add(b);
+    }
+  }
+  banner(HUB.x, HUB.z - HUB.r + 2, Math.PI, 'RALLY PARK');
+  const gateX = L.RIDGE.x + L.RIDGE.up + L.RIDGE.top * 0.85;
+  for (const lane of L.MEGA_LANES) banner(gateX, lane.z, Math.PI / 2, lane.name.toUpperCase());
+  banner(-250, L.PARK_Z + 8, Math.PI, 'JUMP PARK');
+
+  // ---------------------------------------------------------------- views
+  const spawn = L.spawn;
+  const viewpoints = [
+    { pos: [-420, 200, 420], look: [0, 0, -60] },
+    { pos: [L.ridgeEnd + 60, 30, -210], look: [L.ridgeEnd + 140, 4, -245] },
+    { pos: [-200, 25, -20], look: [-260, 2, -150] },
+    { pos: [BOWL.x - 90, 30, BOWL.z - 90], look: [BOWL.x, -6, BOWL.z] },
+  ];
+
+  // show near grass and trees only
+  const _c = [];
+  function update(cam) {
+    for (const o of tiled) {
+      if (!_c[o.t]) _c[o.t] = tileCentre(o.t);
+      const [cx, cz] = _c[o.t];
+      const dx = Math.max(Math.abs(cam.x - cx) - TILE / 2, 0), dz = Math.max(Math.abs(cam.z - cz) - TILE / 2, 0);
+      const d2 = dx * dx + dz * dz;
+      o.mesh.visible = d2 < o.dist * o.dist && d2 >= o.min * o.min;
+    }
+    for (const o of terrainTiles) {
+      const [cx, cz] = _c[o.t] || (_c[o.t] = tileCentre(o.t));
+      const dx = Math.max(Math.abs(cam.x - cx) - TILE / 2, 0), dz = Math.max(Math.abs(cam.z - cz) - TILE / 2, 0);
+      const near = dx * dx + dz * dz < NEAR_TERRAIN * NEAR_TERRAIN;
+      o.near.visible = near; o.far.visible = !near;
     }
   }
 
-  // --- spawn + camera viewpoints
-  const pointOnTrack = (s) => {
-    const p = curve.getPointAt(((s % LAP) + LAP) % LAP / LAP);
-    const t = curve.getTangentAt(((s % LAP) + LAP) % LAP / LAP);
-    return { p, t };
-  };
-  const sp0 = pointOnTrack(-16);  // start just behind the start banner
-  const spawn = { x: sp0.p.x, y: heightAt(sp0.p.x, sp0.p.z) + 1, z: sp0.p.z, heading: Math.atan2(sp0.t.x, sp0.t.z) };
-  const big = pointOnTrack(TRACK_FEATURES[3].at * LAP + 20);
-  const startView = pointOnTrack(-14);
-  const viewpoints = [
-    { pos: [-175, 75, 175], look: [0, 0, 0] },
-    { pos: [-10, 9, 28], look: [-22, 3, -4] },
-    { pos: [startView.p.x, heightAt(startView.p.x, startView.p.z) + 3, startView.p.z], look: [sp.x + st.x * 40, heightAt(sp.x, sp.z) + 1, sp.z + st.z * 40] },
-    { pos: [big.p.x - big.t.z * 34 - big.t.x * 8, heightAt(big.p.x, big.p.z) + 15, big.p.z + big.t.x * 34 - big.t.z * 8], look: [big.p.x, heightAt(big.p.x, big.p.z) + 1.5, big.p.z] },
-  ];
-
   return {
     name: 'Green Field', group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lapLength: LAP,
+    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lapLength: L.LAP, update,
+    menuOrbit: { radius: 470, height: 150, target: [0, 0, -40] },
+    thumbView: { pos: [-260, 140, 260], look: [-40, 0, -90] },
+    starts: { hub: spawn, mega: L.megaStarts, park: L.parkStarts },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : dirt[k]; },
   };
 }
@@ -546,19 +419,20 @@ function colorGeo(geo, hex, rng, jitter = 0) {
   return g;
 }
 
-function makePine() {
+function makePine(far = false) {
   const rng = makeRng(41);
-  const parts = [colorGeo(new THREE.CylinderGeometry(0.22, 0.34, 3.2, 7).translate(0, 1.6, 0), 0x4a3423, rng)];
-  const tiers = [[2.9, 4.2, 4.2], [2.3, 3.8, 6.6], [1.6, 3.4, 8.8], [0.9, 2.6, 10.6]];
-  tiers.forEach(([r, h, y], i) => parts.push(colorGeo(new THREE.ConeGeometry(r, h, 9, 1).translate(0, y, 0), i % 2 ? 0x2f5a2c : 0x29502a, rng, 0.35)));
+  const parts = [colorGeo(new THREE.CylinderGeometry(0.22, 0.34, 3.2, far ? 4 : 7).translate(0, 1.6, 0), 0x4a3423, rng)];
+  const tiers = far ? [[2.8, 5.4, 5.0], [1.8, 5.2, 8.4]] : [[2.9, 4.2, 4.2], [2.3, 3.8, 6.6], [1.6, 3.4, 8.8], [0.9, 2.6, 10.6]];
+  tiers.forEach(([r, h, y], i) => parts.push(colorGeo(new THREE.ConeGeometry(r, h, far ? 6 : 9, 1).translate(0, y, 0), i % 2 ? 0x2f5a2c : 0x29502a, rng, far ? 0 : 0.35)));
   return mergeGeometries(parts);
 }
 
-function makeBroadleaf() {
+function makeBroadleaf(far = false) {
   const rng = makeRng(42);
-  const parts = [colorGeo(new THREE.CylinderGeometry(0.25, 0.4, 4.4, 7).translate(0, 2.2, 0), 0x51392a, rng)];
-  for (const [r, x, y, z, col] of [[2.8, 0, 6.0, 0, 0x4f7a32], [2.1, 1.6, 5.2, 0.6, 0x5a8638], [2.0, -1.3, 5.4, -0.9, 0x46712d], [1.8, 0.2, 7.6, -0.4, 0x5d8a3a]])
-    parts.push(colorGeo(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), col, rng, 0.5));
+  const parts = [colorGeo(new THREE.CylinderGeometry(0.25, 0.4, 4.4, far ? 4 : 7).translate(0, 2.2, 0), 0x51392a, rng)];
+  const blobs = [[2.8, 0, 6.0, 0, 0x4f7a32], [2.1, 1.6, 5.2, 0.6, 0x5a8638], [2.0, -1.3, 5.4, -0.9, 0x46712d], [1.8, 0.2, 7.6, -0.4, 0x5d8a3a]];
+  for (const [r, x, y, z, col] of far ? [[3.3, 0, 6.2, 0, 0x4f7a32]] : blobs)
+    parts.push(colorGeo(new THREE.IcosahedronGeometry(r, far ? 0 : 1).translate(x, y, z), col, rng, far ? 0 : 0.5));
   return mergeGeometries(parts);
 }
 

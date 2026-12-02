@@ -162,7 +162,22 @@ export class CarPhysics {
     this.grounded = contacts;
     const frontUp = !v.wheelIsInContact(0) && !v.wheelIsInContact(1), rearDown = v.wheelIsInContact(2) || v.wheelIsInContact(3);
     this.wheelie = frontUp && rearDown && fwd.y > 0.08;
+    const airBefore = this.airTime;
     this.airTime = contacts === 0 ? this.airTime + dt : 0;
+
+    // landing assist: after a big jump, the suspension soaks up most of the hit if you land
+    // roughly wheels-down, so huge jumps are landable (landing upside down still hurts)
+    if (contacts > 0 && airBefore > 0.3 && up.y > 0.55) {
+      const lv = b.linvel();
+      const vn = lv.x * up.x + lv.y * up.y + lv.z * up.z;      // speed into the ground (negative)
+      const cap = s.landingCap ?? 4.5;
+      if (vn < -cap) {
+        const k = -cap - vn;
+        b.setLinvel({ x: lv.x + up.x * k, y: lv.y + up.y * k, z: lv.z + up.z * k }, true);
+        const w = b.angvel();
+        b.setAngvel({ x: w.x * 0.5, y: w.y, z: w.z * 0.5 }, true);
+      }
+    }
 
     const av = b.angvel();
     if (contacts >= 2) {
