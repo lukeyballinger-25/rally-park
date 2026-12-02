@@ -1,14 +1,17 @@
 // Canyon Jump layout: a desert plateau split by a deep, terraced canyon running north-south.
 // No rendering in here, so it can also run in Node for testing.
 //
-//   West rim sits 8 m higher than the east rim (like the real thing, the two sides don't match)
-//   Four jumps cross the canyon, from a 28 m hop up to the 92 m Mega Canyon off a mesa
-//   A rim road loops round both sides and crosses two bridges near the ends
-//   The canyon floor is drivable: it rises up to the plateau at both ends, under the bridges
-//   Dunes in the east, rock buttes, loose jumps out on the plateau
+// Built around LINES (like a bike park), each with a start gate and a run of jumps:
+//   Hop Line      small gap over the canyon, then out through the dunes    (medium)
+//   Canyon Gap    a table to warm up, then a 40 m gap over the canyon       (hard)
+//   Mega Canyon   off the mesa, 80 m over the canyon                        (pro)
+//   Canyon Floor  drop in at the north end and ride the riverbed south      (easy)
+//   Rim Road      lap round both rims, over two bridges                     (easy)
+// Every gap jumps from the high west rim down to the lower east rim, so you always clear it at speed.
 
 import { fbm, smoothstep, lerp } from '../noise.js';
 import { profile, P, flat, kick, dbl, tbl, rollers, LineIndex, smoothLine, sub } from './shapes.js';
+import { makeLine, rasterLine } from './lines.js';
 
 export const SIZE = 1536;
 export const HALF = SIZE / 2;
@@ -20,7 +23,7 @@ export const canyonX = (z) => 70 * Math.sin(z * 0.0045 + 0.6) + 25 * Math.sin(z 
 // narrow points: bridges and jumps (w = half width at the top)
 const NARROWS = [
   { z: -420, w: 22 }, { z: 430, w: 22 },                     // bridges
-  { z: -290, w: 14 }, { z: -150, w: 27 }, { z: 120, w: 46 }, { z: 280, w: 16 },   // jumps
+  { z: -290, w: 14 }, { z: -140, w: 20 }, { z: 120, w: 40 },   // jump gaps
 ];
 export function halfWidth(z) {
   let w = 105 + 25 * Math.sin(z * 0.007 + 2);
@@ -30,13 +33,49 @@ export function halfWidth(z) {
 const straightRim = (z) => { let s = 0; for (const n of NARROWS) s = Math.max(s, 1 - smoothstep(18, 40, Math.abs(z - n.z))); return s; };
 export const depthAt = (z) => 72 * (1 - smoothstep(340, 640, Math.abs(z)));
 
-// ---------------------------------------------------------------- jumps across
-// dir +1 = west to east, -1 = east to west. run = run-up length, lip = kicker [length, height]
-export const JUMPS = [
-  { name: 'Hop', z: -290, dir: 1, run: 160, lip: [20, 3], land: [2, 6, 32] },
-  { name: 'Canyon Gap', z: -150, dir: 1, run: 210, lip: [26, 4.5], land: [2, 8, 60] },
-  { name: 'Mega Canyon', z: 120, dir: 1, run: 150, lip: [23, 3.5], land: [4, 8, 90], mesa: { up: 100, h: 20, w: 38 } },
-  { name: 'Uphill Gap', z: 280, dir: -1, run: 180, lip: [24, 6], land: [1, 5, 40] },
+// ---------------------------------------------------------------- lines
+const rim = (z, side) => canyonX(z) + side * NARROWS.find((n) => n.z === z).w;   // side -1 west, +1 east
+const landing = (deckH, deck, down) => profile([[deck, deckH, 'l'], [down, 0, 'r']], deckH);
+export const MESA = { z: 120, up: 100, run: 150, h: 20, w: 38 };
+const mesaEnd = rim(120, -1) - 23;                       // the kicker sits on the mesa's canyon edge
+
+export const LINE_DEFS = [
+  {
+    name: 'Hop Line', level: 'medium', desc: 'A table, a small hop over the canyon, then one more table.',
+    pts: [[rim(-290, -1) - 230, -290], [300, -290]],
+    features: [
+      { at: 30, p: P(tbl(2.2)) },
+      { endX: rim(-290, -1), p: P(kick(20, 3)) },
+      { atX: rim(-290, 1), p: landing(2, 6, 32) },
+      { atX: 90, p: P(tbl(2.6)) },
+    ],
+  },
+  {
+    name: 'Canyon Gap', level: 'hard', desc: 'Warm up on the table, then 40 m over the canyon.',
+    pts: [[rim(-140, -1) - 260, -140], [rim(-140, 1) + 260, -140]],
+    features: [
+      { at: 30, p: P(tbl(2.6)) },
+      { endX: rim(-140, -1), p: P(kick(26, 4.5)) },
+      { atX: rim(-140, 1), p: landing(2, 8, 60) },
+      { atX: rim(-140, 1) + 150, p: P(dbl(2.8)) },
+    ],
+  },
+  {
+    name: 'Mega Canyon', level: 'pro', desc: 'Off the edge of the mesa and 80 m over the canyon. Go flat out.',
+    pts: [[mesaEnd - 140, 120], [rim(120, 1) + 280, 120]], smooth: 2, W: 9,
+    features: [
+      { endX: rim(120, -1), p: P(kick(23, 3.5)) },
+      { atX: rim(120, 1), p: landing(4, 8, 90) },
+      { atX: rim(120, 1) + 150, p: P(tbl(3)) },
+    ],
+  },
+  {
+    name: 'Canyon Floor', level: 'easy', desc: 'Drop in at the north end and cruise the riverbed south, under both bridges.',
+    pts: Array.from({ length: 27 }, (_, i) => { const z = -650 + i * 50; return [canyonX(z), z]; }),
+    W: 5, smooth: 6, blend: 4, berms: false, floor: true, search: 0.05,
+    avoid: (x, z) => Math.abs(z) > 330 || NARROWS.some((n) => Math.abs(z - n.z) < 70),
+    features: [[0.34, P(rollers(4, 20, 0.35))], [0.47, P(rollers(4, 20, 0.35))], [0.6, P(rollers(4, 20, 0.35))], [0.73, P(rollers(4, 20, 0.35))]].map(([atF, p]) => ({ atF, p })),
+  },
 ];
 
 // buttes: tall flat-topped rock towers. r = radius, h = height
@@ -44,15 +83,12 @@ const BUTTES = [
   { x: -540, z: 330, r: 48, h: 62, sx: 1.4 }, { x: -470, z: -420, r: 40, h: 50, sz: 1.5 }, { x: 540, z: -300, r: 66, h: 40, sx: 1.3 },
   { x: 500, z: 400, r: 30, h: 72 }, { x: -600, z: -60, r: 30, h: 55, sz: 1.3 }, { x: 330, z: -560, r: 36, h: 46 },
 ];
-const DUNES = [{ x: 470, z: 60, r: 140 }, { x: -470, z: 120, r: 110 }];
+const DUNES = [{ x: 400, z: -60, r: 90 }, { x: -470, z: 120, r: 110 }];
 
 const SCATTER = [
-  { x: -360, z: -240, a: 0.5, p: P(tbl(2.6)) },
   { x: -380, z: 260, a: -2.4, p: P(dbl(3)) },
-  { x: 360, z: -120, a: 2.0, p: P(tbl(3)) },
   { x: 330, z: 230, a: -1.2, p: P(dbl(2.6)) },
   { x: -300, z: 470, a: 0.2, p: P(tbl(2.2)) },
-  { x: 260, z: -400, a: 2.8, p: P(tbl(2.4)) },
 ];
 export const WOOD_RAMPS = [
   { x: -420, z: 40, a: 0, L: 8, W: 4.5, H: 2.8 },
@@ -171,45 +207,46 @@ export function generate() {
     }
   };
 
-  const jumpStarts = [];
-  for (const J of JUMPS) {
-    const cxj = canyonX(J.z), w = J.w ?? NARROWS.find((n) => n.z === J.z).w;
-    const takeRim = cxj - J.dir * w, landRim = cxj + J.dir * w;     // x of the take-off and landing edges
-    const a = J.dir > 0 ? 0 : Math.PI;
-    const [lipLen, lipH] = J.lip;
-    if (J.mesa) {
-      // a raised mesa you drive up onto; the kicker sits on its canyon edge
-      const M = J.mesa;
-      const mp = profile([[M.up, M.h, 'e'], [J.run, M.h, 'l'], [lipLen, M.h + lipH, 'q']]);
-      addFeature({ x: takeRim - J.dir * mp.length, z: J.z, a, w: M.w, p: mp, side: 22, dirtW: 9, dirtAfter: 0 });
-      jumpStarts.push({ name: J.name, x: takeRim - J.dir * (lipLen + J.run - 10), z: J.z, heading: J.dir > 0 ? Math.PI / 2 : -Math.PI / 2, y: M.h });
-    } else {
-      const lp = P(flat(J.run), [[lipLen, lipH, 'q']]);
-      addFeature({ x: takeRim - J.dir * lp.length, z: J.z, a, w: 7, p: lp, side: 6, dirtW: 9, dirtAfter: 0 });
-      jumpStarts.push({ name: J.name, x: takeRim - J.dir * (lp.length - 8), z: J.z, heading: J.dir > 0 ? Math.PI / 2 : -Math.PI / 2 });
-    }
-    const [deckH, deck, down] = J.land;
-    addFeature({ x: landRim, z: J.z, a, w: 10, p: profile([[deck, deckH, 'l'], [down, 0, 'r']], deckH), side: 8, dirtW: 12, dirtBefore: 0 });
-    J.takeRim = takeRim; J.landRim = landRim;
+  // the mesa for Mega Canyon: a ramp up, then a long flat top that ends at the canyon edge
+  {
+    const M = MESA, mp = profile([[M.up, M.h, 'e'], [M.run + 23, M.h, 'l']]);
+    addFeature({ x: rim(M.z, -1) - mp.length, z: M.z, a: 0, w: M.w, p: mp, side: 22, dirtW: 0 });
   }
   for (const f of SCATTER) addFeature({ ...f, w: 5 });
-
-  // canyon floor fun: a couple of tables along the riverbed
-  for (const fz of [-60, 20, 200]) {
-    const p = P(tbl(2.4));
-    const x0 = canyonX(fz), x1 = canyonX(fz + p.length);
-    addFeature({ x: x0, z: fz, a: Math.atan2(p.length, x1 - x0) , w: 6, p });
-  }
-
   for (let k = 0; k < N * N; k++) heights[k] += feat[k];
 
-  // ---- 3. carve the canyon (row by row: the centre line and width only change with z)
-  const floorOf = new Float32Array(N);
+  const heightAt = (x, z) => {
+    const fx = Math.min(Math.max(x + HALF, 0), SIZE - 1e-4), fz = Math.min(Math.max(z + HALF, 0), SIZE - 1e-4);
+    const j = Math.floor(fx), i = Math.floor(fz), tx = fx - j, tz = fz - i, k = i * N + j;
+    return (heights[k] * (1 - tx) + heights[k + 1] * tx) * (1 - tz) + (heights[k + N] * (1 - tx) + heights[k + N + 1] * tx) * tz;
+  };
+  const overCanyon = (x, z) => Math.abs(x - canyonX(z)) < halfWidth(z) + 4 && depthAt(z) > 1;
+  const g = { heights, road, N, half: HALF, reserve };
+
+  // ---- 3. rim road (a lap round both rims, crossing two bridges) and the plateau lines
+  const bridges = [-420, 430].map((bz) => ({ z: bz, x: canyonX(bz), w: 22 }));
+  const ow = (z) => 70 + 230 * (1 - smoothstep(70, 300, Math.abs(z - 120)));    // swing wide round the mesa
+  const B0 = bridges[0], B1 = bridges[1], roadPts = [];
+  for (let z = B0.z + 70; z <= B1.z - 70; z += 30) roadPts.push([canyonX(z) - halfWidth(z) - ow(z), z]);
+  roadPts.push([B1.x - B1.w - 70, B1.z - 20], [B1.x - B1.w - 30, B1.z], [B1.x + B1.w + 30, B1.z], [B1.x + B1.w + 70, B1.z - 20]);
+  for (let z = B1.z - 70; z >= B0.z + 70; z -= 30) roadPts.push([canyonX(z) + halfWidth(z) + 115, z]);
+  roadPts.push([B0.x + B0.w + 70, B0.z + 20], [B0.x + B0.w + 30, B0.z], [B0.x - B0.w - 30, B0.z], [B0.x - B0.w - 70, B0.z + 20]);
+  const roadDef = {
+    name: 'Rim Road', level: 'easy', desc: 'A lap round both rims of the canyon, over the two bridges.',
+    closed: true, pts: roadPts, smooth: 12, search: 0.06, startAt: 370, berms: false,
+    avoid: (x, z) => Math.abs(x - canyonX(z)) < halfWidth(z) + 30 && depthAt(z) > 1,
+    features: [[0.12, P(rollers(4, 18, 0.5))], [0.3, P(tbl(2.2, 8))], [0.62, P(rollers(4, 18, 0.5))], [0.8, P(tbl(2.4, 8))]].map(([atF, p]) => ({ atF, p })),
+  };
+  const lines = [...LINE_DEFS.filter((d) => !d.floor), roadDef].map((d) => makeLine(d, SIZE));
+  const roadLine = lines.at(-1);
+  rasterLine(roadLine, g, heightAt, (x, z, H) => overCanyon(x, z) || overCanyon(H.px, H.pz));
+  for (const L of lines.slice(0, -1)) rasterLine(L, g, heightAt);
+
+  // ---- 4. carve the canyon (row by row: the centre line and width only change with z)
   for (let i = 0; i < N; i++) {
     const z = -HALF + i, cxz = canyonX(z), w = halfWidth(z), D = depthAt(z), st = straightRim(z);
     const f = Math.max(7, w * 0.3), n = w > 40 ? 3 : 2;
     const floorH = baseAt(cxz, z) - D;
-    floorOf[i] = floorH;
     if (D < 0.2) continue;
     const j0 = Math.max(0, Math.floor(cxz - w - 14 + HALF)), j1 = Math.min(N - 1, Math.ceil(cxz + w + 14 + HALF));
     for (let j = j0; j <= j1; j++) {
@@ -224,47 +261,16 @@ export function generate() {
       } else {
         h = floorH + (top - floorH) * terrace((d - f) / (w - f), n);
       }
-      // canyon floor carries the riverbed tables
-      if (d <= f) h += feat[k];
       if (h < top) heights[k] = h;
     }
   }
 
-  // ---- 4. rim road loop with two bridges
-  const ow = (z) => 70 + 240 * (1 - smoothstep(70, 170, Math.abs(z - 120)));    // swing wide round the mesa
-  const oe = (z) => 115;
-  const bridges = [-420, 430].map((bz) => ({ z: bz, x: canyonX(bz), w: 22 }));
-  const pts = [];
-  const B0 = bridges[0], B1 = bridges[1];
-  for (let z = B0.z + 70; z <= B1.z - 70; z += 30) pts.push([canyonX(z) - halfWidth(z) - ow(z), z]);
-  pts.push([B1.x - B1.w - 70, B1.z - 20], [B1.x - B1.w - 30, B1.z], [B1.x + B1.w + 30, B1.z], [B1.x + B1.w + 70, B1.z - 20]);
-  for (let z = B1.z - 70; z >= B0.z + 70; z -= 30) pts.push([canyonX(z) + halfWidth(z) + oe(z), z]);
-  pts.push([B0.x + B0.w + 70, B0.z + 20], [B0.x + B0.w + 30, B0.z], [B0.x - B0.w - 30, B0.z], [B0.x - B0.w - 70, B0.z + 20]);
-  const roadLine = smoothLine(pts, true, 2);
-  const loop = new LineIndex(roadLine.pts, true, 22);
-  const RW = 6, LP = loop.pts, nL = LP.length;
-  // road bed: the ground smoothed along the road (straight across the bridges)
-  const rawBed = LP.map(([x, z]) => baseAt(x, z));
-  const bed = new Float32Array(nL);
-  for (let i = 0; i < nL; i++) { let s = 0; for (let o = -12; o <= 12; o++) s += rawBed[(i + o + nL) % nL]; bed[i] = s / 25 - 0.15; }
-  const overCanyon = (x, z) => Math.abs(x - canyonX(z)) < halfWidth(z) + 4 && depthAt(z) > 1;
-  for (const [x, z] of LP) if (!overCanyon(x, z)) reserve(x - RW - 8, z - RW - 8, x + RW + 8, z + RW + 8);
-  for (let i = 0; i < N; i++) {
-    const z = -HALF + i;
-    for (let j = 0; j < N; j++) {
-      const x = -HALF + j;
-      if (!loop.near(x, z)) continue;
-      const H = loop.hit, k = i * N + j;
-      if (overCanyon(x, z) || overCanyon(H.px, H.pz)) continue;
-      if (feat[k] > 0.3) continue;                                // don't flatten jump lanes it crosses
-      const seg = Math.hypot(...sub(LP[(H.i + 1) % nL], LP[H.i])), tt = Math.min(1, Math.max(0, (H.s - loop.s[H.i]) / seg));
-      const bedH = bed[H.i] * (1 - tt) + bed[(H.i + 1) % nL] * tt;
-      heights[k] = lerp(heights[k], bedH, 1 - smoothstep(RW + 1, RW + 10, H.d));
-      road[k] = Math.max(road[k], 1 - smoothstep(RW, RW + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
-    }
-  }
+  // ---- 5. the canyon floor line, on the carved riverbed
+  const floorLine = makeLine(LINE_DEFS.find((d) => d.floor), SIZE);
+  rasterLine(floorLine, g, heightAt);
+  lines.splice(lines.length - 1, 0, floorLine);
 
-  // ---- 5. base camp (spawn) on the west rim, looking over the canyon
+  // ---- 6. base camp (spawn) on the west rim, looking over the canyon
   const campZ = -20, campX = canyonX(campZ) - halfWidth(campZ) - 42;
   const camp = { x: campX, z: campZ, r: 26 };
   {
@@ -280,15 +286,8 @@ export function generate() {
   }
   for (const r of WOOD_RAMPS) reserve(r.x - 14, r.z - 14, r.x + 14, r.z + 14);
 
-  // keep jump zones clear of cacti
-  for (const J of JUMPS) reserve(Math.min(J.takeRim, J.landRim) - 260, J.z - 25, Math.max(J.takeRim, J.landRim) + 260, J.z + 25);
 
   // ---- helpers
-  const heightAt = (x, z) => {
-    const fx = Math.min(Math.max(x + HALF, 0), SIZE - 1e-4), fz = Math.min(Math.max(z + HALF, 0), SIZE - 1e-4);
-    const j = Math.floor(fx), i = Math.floor(fz), tx = fx - j, tz = fz - i, k = i * N + j;
-    return (heights[k] * (1 - tx) + heights[k + 1] * tx) * (1 - tz) + (heights[k + N] * (1 - tx) + heights[k + N + 1] * tx) * tz;
-  };
   const gridIndex = (x, z) => {
     const j = Math.round(x + HALF), i = Math.round(z + HALF);
     return i < 0 || j < 0 || i >= N || j >= N ? -1 : i * N + j;
@@ -315,10 +314,8 @@ export function generate() {
 
   const spawn = { x: campX, z: campZ - 10, heading: 0 };   // facing south along the rim
   spawn.y = heightAt(spawn.x, spawn.z) + 1;
-  const floorStart = { x: canyonX(-560), z: -560, heading: 0 };      // north end, facing down the canyon
-
   return {
-    heights, sand, road, rockM, heightAt, gridIndex, isReserved, inCanyon, features, loop, LAP: loop.length,
-    bridges, camp, spawn, jumpStarts, floorStart, baseAt, time: performance.now() - t0,
+    heights, sand, road, rockM, heightAt, gridIndex, isReserved, inCanyon, lines, roadLine,
+    bridges, camp, spawn, baseAt, time: performance.now() - t0,
   };
 }

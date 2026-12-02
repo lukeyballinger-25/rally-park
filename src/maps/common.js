@@ -128,11 +128,11 @@ export function createMapKit({ group, heights, N, size, low }) {
   // ---------------------------------------------------------------- props
   const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 6, 10);
   const postMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.6, metalness: 0.4 });
-  function banner(heightAt, x, z, yaw, text) {         // yaw = direction you drive through it
+  function banner(heightAt, x, z, yaw, text, half = 7.5) {         // yaw = direction you drive through it
     const sx = Math.cos(yaw), sz = -Math.sin(yaw);   // sideways
     let gy = Infinity;
     for (const s of [-1, 1]) {
-      const px = x + sx * 7.5 * s, pz = z + sz * 7.5 * s;
+      const px = x + sx * half * s, pz = z + sz * half * s;
       const post = new THREE.Mesh(postGeo, postMat);
       post.position.set(px, heightAt(px, pz) + 3, pz);
       post.castShadow = true;
@@ -141,7 +141,7 @@ export function createMapKit({ group, heights, N, size, low }) {
     }
     const mat = new THREE.MeshStandardMaterial({ map: TX.bannerTexture(text), roughness: 0.8 });
     for (const flip of [0, Math.PI]) {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), mat);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 1.9 * Math.min(1.3, half / 7.5)), mat);
       b.position.set(x, Math.max(gy, heightAt(x, z)) + 5.1, z);
       b.rotation.y = yaw + flip;
       b.castShadow = true;
@@ -202,7 +202,30 @@ export function createMapKit({ group, heights, N, size, low }) {
     return { bales, baleMesh: im };
   }
 
-  return { HALF, TN, Hg, slopeAt, slopeXZ, tileOf, tileCentre, buildTerrain, instanceByTile, update, banner, woodRamps, hayBales };
+  // start gates and marker poles for lines. Returns hay bale spots for the gate sides.
+  const poleGeo = (() => {
+    const post = new THREE.CylinderGeometry(0.1, 0.12, 1.8, 6).translate(0, 0.9, 0);
+    const tip = new THREE.CylinderGeometry(0.14, 0.14, 0.5, 6).translate(0, 1.8, 0);
+    const c = (g, hex) => { const col = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    return mergeGeometries([c(post, 0xeeeeee), c(tip, 0xff6a2b)]);
+  })();
+  function lineGates(heightAt, lines, polesAt, keep = () => true) {
+    const bales = [];
+    for (const L of lines) {
+      const p = L.pointAt((L.startAt ?? 4) + 6), half = L.W + 2;
+      banner(heightAt, p.x, p.z, p.heading, L.name.toUpperCase(), half);
+      const sx = Math.cos(p.heading), sz = -Math.sin(p.heading);
+      for (const s of [-1, 1]) bales.push([p.x + sx * (half + 2) * s, p.z + sz * (half + 2) * s, p.heading]);
+    }
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+    const list = lines.flatMap((L) => polesAt(L, keep));
+    const p3 = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
+    instanceByTile(poleGeo, mat, list, ([x, z], m) => m.compose(p3.set(x, heightAt(x, z) - 0.05, z), q, sc), { shadow: false, dist: low ? 200 : 320 });
+    return bales;
+  }
+
+  return { HALF, TN, Hg, lineGates, slopeAt, slopeXZ, tileOf, tileCentre, buildTerrain, instanceByTile, update, banner, woodRamps, hayBales };
 }
 
 // ---------------------------------------------------------------- geometry helpers

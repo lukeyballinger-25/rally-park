@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, JUMPS, WOOD_RAMPS, canyonX, halfWidth, depthAt } from './canyonLayout.js';
+import { generate, SIZE, HALF, N, WOOD_RAMPS, canyonX, halfWidth, depthAt } from './canyonLayout.js';
+import { polePositions, lineInfo } from './lines.js';
 import { createMapKit, colorGeo, makeRockGeo } from './common.js';
 
 const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
@@ -160,24 +161,22 @@ export function buildCanyon({ quality = 'high' } = {}) {
   const baleSpots = [];
   for (let a = 0; a < Math.PI * 2; a += Math.PI / 14) {
     const x = L.camp.x + Math.cos(a) * (L.camp.r + 3), z = L.camp.z + Math.sin(a) * (L.camp.r + 3);
-    if (L.loop.near(x, z) && L.loop.hit.d < 9) continue;
+    if (L.roadLine.idx.near(x, z) && L.roadLine.idx.hit.d < 9) continue;
     baleSpots.push([x, z, a + Math.PI / 2]);
   }
-  for (const s of L.jumpStarts) for (const side of [-1, 1]) baleSpots.push([s.x, s.z + side * 10, 0]);
+  baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions, (x, z) => !L.inCanyon(x, z) || L.lines.some((l) => l.floor && l.idx.near(x, z) && l.idx.hit.d < 9)));
   const { bales, baleMesh } = kit.hayBales(heightAt, baleSpots, rng);
 
-  for (const s of L.jumpStarts) kit.banner(heightAt, s.x + Math.sin(s.heading) * 14, s.z, s.heading, s.name.toUpperCase());
   kit.banner(heightAt, L.camp.x, L.camp.z + L.camp.r - 2, 0, 'RALLY PARK');
 
   // ---------------------------------------------------------------- views + starts
   const spawn = L.spawn;
-  const mega = L.jumpStarts.find((s) => s.name === 'Mega Canyon');
+  const lines = L.lines.map((l) => lineInfo(l, heightAt));
   return {
     name: 'Canyon Jump', env: CANYON_ENV, group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lapLength: L.LAP, update: kit.update,
+    spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
     menuOrbit: { radius: 330, height: 120, target: [40, -20, 0] },
     thumbView: { pos: [-90, 95, -600], look: [60, -40, -120] },
-    starts: { hub: spawn, jumps: L.jumpStarts, mega, floor: L.floorStart },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : 0.6 + road[k] * 0.4; },
   };
 }

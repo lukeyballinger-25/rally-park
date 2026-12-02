@@ -119,6 +119,12 @@ let flying = false;
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape') { e.preventDefault(); onEscape(); return; }
+  if (state === 'lines') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') lineStep(-1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') lineStep(1);
+    if (e.code === 'Enter') lineRide();
+    return;
+  }
   if (state === 'garage') {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') garageStep(-1);
     if (e.code === 'ArrowRight' || e.code === 'KeyD') garageStep(1);
@@ -401,6 +407,7 @@ function frame(now) {
 
   const lv = car.body.linvel();
   if (MENU_STATES.has(state)) orbitCamera(dt);
+  else if (state === 'lines') lineCamera(dt);
   else if (state === 'playing') { if (flying) fly.update(dt); else chase.update(dt, carPos, carQuat, lv, car.speed); }
   updateSun();
   map.update(camera.position);
@@ -436,12 +443,61 @@ function orbitCamera(dt) {
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
 }
 
+// ---------------------------------------------------------------- lines picker: the camera flies along each line
+let lineIdx = 0, lineT = 0;
+const lcPos = new THREE.Vector3(), lcLook = new THREE.Vector3(), lcWantP = new THREE.Vector3(), lcWantL = new THREE.Vector3();
+function showLines() {
+  // start on the line nearest the car
+  const p = car.body.translation();
+  let best = 0, bd = Infinity;
+  map.lines.forEach((l, i) => { for (let k = 0; k < l.path.length; k += 5) { const q = l.path[k], d = (q[0] - p.x) ** 2 + (q[2] - p.z) ** 2; if (d < bd) { bd = d; best = i; } } });
+  lineIdx = best; lineT = 0;
+  lcPos.copy(camera.position);
+  camera.getWorldDirection(lcLook).multiplyScalar(30).add(camera.position);
+  ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
+}
+function lineStep(d) {
+  lineIdx = (lineIdx + d + map.lines.length) % map.lines.length;
+  lineT = 0;
+  ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
+}
+function lineRide() {
+  const s = map.lines[lineIdx].start;
+  car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
+  capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+  setState('playing');
+}
+function lineCamera(dt) {
+  const path = map.lines[lineIdx].path, total = (path.length - 1) * 4;
+  lineT += dt * 24;
+  if (lineT > total) lineT = 0;
+  const f = lineT / 4, i = Math.min(path.length - 2, Math.floor(f)), t = f - i, a = path[i], b = path[i + 1];
+  const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t, pz = a[2] + (b[2] - a[2]) * t;
+  const ah = path[Math.min(path.length - 1, i + 8)], look = path[Math.min(path.length - 1, i + 16)];
+  let dx = ah[0] - px, dz = ah[2] - pz;
+  const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  // behind, to one side and above the point, looking ahead along the line
+  lcWantP.set(px - dx * 38 + dz * 16, Math.max(py, ah[1]) + 15, pz - dz * 38 - dx * 16);
+  lcWantP.y = Math.max(lcWantP.y, map.heightAt(lcWantP.x, lcWantP.z) + 10);
+  lcWantL.set(look[0], look[1] + 1, look[2]);
+  // fly over to it: rise up while far away so the move between lines reads as a swoop
+  const far = lcPos.distanceTo(lcWantP);
+  lcWantP.y += Math.min(140, far * 0.35);
+  const k = 1 - Math.exp(-dt * 2.2);
+  lcPos.lerp(lcWantP, k); lcLook.lerp(lcWantL, k);
+  lcPos.y = Math.max(lcPos.y, map.heightAt(lcPos.x, lcPos.z) + 8);
+  camera.position.copy(lcPos);
+  camera.lookAt(lcLook);
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+
 const ui = createUI({
   name(n) { localStorage.setItem('rp-name', n); ui.setName(n); setState('menu'); },
   go(target) {
     if (target === 'garage' || target === 'settings') returnTo = state;
     if (target === 'menu' && (state === 'paused')) { flying = false; document.exitPointerLock?.(); }
     if (target === 'garage') { garageIdx = vehicleIdx; showGarage(); }
+    if (target === 'lines') showLines();
     setState(target === 'settings' ? (state === 'paused' ? 'settings-pause' : 'settings-menu') : target);
   },
   back() { onEscape(); },
@@ -455,6 +511,8 @@ const ui = createUI({
   resume() { setState('playing'); },
   reset(toStart) { resetCar(toStart); setState('playing'); },
   garageStep: (d) => garageStep(d),
+  lineStep: (d) => lineStep(d),
+  lineRide: () => lineRide(),
   garageSelect: () => garageSelect(),
   setting(k, v) {
     if (k === 'quality') {
@@ -498,6 +556,7 @@ function onEscape() {
   if (state === 'playing') setState('paused');
   else if (state === 'paused') setState('playing');
   else if (state === 'garage' || state === 'settings-pause' || state === 'settings-menu') setState(returnTo);
+  else if (state === 'lines') setState('paused');
   else if (state === 'maps') setState('menu');
   else if (state === 'name' && localStorage.getItem('rp-name')) setState('menu');
 }
@@ -509,13 +568,15 @@ function setState(s) {
   if (screen === 'settings') refreshSettings();
   ui.show(screen);
   document.body.classList.toggle('playing', s === 'playing');
-  document.body.classList.toggle('paused', s === 'paused' || s === 'settings-pause' || (s === 'garage' && returnTo === 'paused'));
+  document.body.classList.toggle('paused', s === 'paused' || s === 'lines' || s === 'settings-pause' || (s === 'garage' && returnTo === 'paused'));
   audio.setActive(s === 'playing');
   if (s === 'playing') { chase.snap(); last = performance.now(); }
 }
 
-// map thumbnail for the map picker: one render from above
-{
+// map pictures for the map picker (saved images, so every map shows one)
+for (const id of Object.keys(MAP_DEFS)) ui.setMapThumb(id, `assets/thumbs/${id}.jpg`);
+// dev helper: renders the map's thumbnail view (used to make those images)
+function renderThumb() {
   camera.position.set(...map.thumbView.pos); camera.lookAt(...map.thumbView.look); camera.fov = 50; camera.updateProjectionMatrix();
   updateSun();
   map.update(camera.position);
@@ -523,13 +584,7 @@ function setState(s) {
   scene.fog.near = 400; scene.fog.far = 1600;
   renderer.render(scene, camera);
   scene.fog.near = fogNear; scene.fog.far = fogFar;
-  const url = renderer.domElement.toDataURL('image/jpeg', 0.75);
-  ui.setMapThumb(MAP_ID, url);
-  try { localStorage.setItem(`rp-thumb-${MAP_ID}`, url); } catch { /* storage full: skip */ }
-}
-for (const id of Object.keys(MAP_DEFS)) {
-  const t = id !== MAP_ID && localStorage.getItem(`rp-thumb-${id}`);
-  if (t) ui.setMapThumb(id, t);
+  return renderer.domElement.toDataURL('image/jpeg', 0.82);
 }
 document.getElementById('maptag').textContent = map.name;
 fpsEl.style.display = localStorage.getItem('rp-fps') === 'on' ? '' : 'none';
@@ -540,4 +595,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { renderer, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { renderer, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

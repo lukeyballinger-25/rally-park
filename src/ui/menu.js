@@ -5,8 +5,8 @@ const $ = (html) => { const t = document.createElement('template'); t.innerHTML 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const MAPS = [
-  { id: 'green', name: 'Green Field', desc: 'Mega ramps, jump park, bowl and a dirt loop', available: true },
-  { id: 'canyon', name: 'Canyon Jump', desc: 'Desert canyon, gap jumps, bridges and mesas', available: true },
+  { id: 'green', name: 'Green Field', desc: '7 lines: flow, big air, mega drops, hills and a loop', available: true },
+  { id: 'canyon', name: 'Canyon Jump', desc: '5 lines: gaps over the canyon, the mesa and the riverbed', available: true },
 ];
 
 export function createUI(on) {
@@ -115,6 +115,7 @@ export function createUI(on) {
         <h2 class="c">Paused</h2>
         <div class="stack">
           <button class="btn primary" id="p-resume">Resume</button>
+          <button class="btn" id="p-lines">Lines</button>
           <button class="btn" id="p-garage">Change car</button>
           <button class="btn" id="p-reset">Reset car</button>
           <button class="btn" id="p-restart">Restart from start line</button>
@@ -124,11 +125,33 @@ export function createUI(on) {
       </div>
     </div>`));
   pauseEl.querySelector('#p-resume').onclick = () => on.resume();
+  pauseEl.querySelector('#p-lines').onclick = () => on.go('lines');
   pauseEl.querySelector('#p-garage').onclick = () => on.go('garage');
   pauseEl.querySelector('#p-reset').onclick = () => on.reset(false);
   pauseEl.querySelector('#p-restart').onclick = () => on.reset(true);
   pauseEl.querySelector('#p-settings').onclick = () => on.go('settings');
   pauseEl.querySelector('#p-menu').onclick = () => on.go('menu');
+
+  // ---------------------------------------------------------------- lines (the camera flies over each one)
+  const LEVELS = { easy: ['Easy', '#3fbf5f', '●'], medium: ['Medium', '#3b8dff', '■'], hard: ['Hard', '#111', '◆'], pro: ['Pro', '#111', '◆◆'] };
+  const linesEl = add('lines', $(`
+    <div class="screen lines-screen">
+      <div class="topbar pad"><button class="back" data-back>‹ Back</button><h2>Lines</h2><span class="muted" id="l-count"></span></div>
+      <div class="l-info">
+        <div class="l-level" id="l-level"></div>
+        <div class="g-name" id="l-name"></div>
+        <div class="muted g-desc" id="l-desc"></div>
+        <div class="g-facts" id="l-facts"></div>
+      </div>
+      <div class="g-bottom">
+        <button class="arrow" id="l-prev" aria-label="Previous">‹</button>
+        <button class="btn primary" id="l-ride">Ride this line</button>
+        <button class="arrow" id="l-next" aria-label="Next">›</button>
+      </div>
+    </div>`));
+  linesEl.querySelector('#l-prev').onclick = () => on.lineStep(-1);
+  linesEl.querySelector('#l-next').onclick = () => on.lineStep(1);
+  linesEl.querySelector('#l-ride').onclick = () => on.lineRide();
 
   root.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => on.back(); });
 
@@ -151,6 +174,15 @@ export function createUI(on) {
       const mark = (id, v) => setEl.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
       mark('s-quality', quality); mark('s-sound', sound); mark('s-fps', fps);
       setEl.querySelector('#s-note').textContent = note || '';
+    },
+    setLine(line, i, n) {
+      const [lv, col, icon] = LEVELS[line.level] || LEVELS.easy;
+      linesEl.querySelector('#l-level').innerHTML = `<span class="lv-icon" style="color:${col}">${icon}</span>${lv}`;
+      linesEl.querySelector('#l-name').textContent = line.name;
+      linesEl.querySelector('#l-desc').textContent = line.desc;
+      linesEl.querySelector('#l-count').textContent = `${i + 1} / ${n}`;
+      linesEl.querySelector('#l-facts').innerHTML =
+        `<div><b>${line.length >= 1000 ? (line.length / 1000).toFixed(1) + ' km' : line.length + ' m'}</b><span>${line.closed ? 'lap' : 'length'}</span></div><div><b>${line.jumps}</b><span>jumps</span></div>`;
     },
     setGarage(def, i, n, selected) {
       garageEl.querySelector('#g-name').textContent = def.name;

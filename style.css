@@ -112,3 +112,10 @@ input:focus { border-color: var(--accent); }
 .seg { display: flex; background: rgba(255,255,255,.06); border-radius: 10px; padding: 3px; }
 .seg button { border: none; background: none; padding: 7px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); font-weight: 600; }
 .seg button.on { background: var(--accent); color: #fff; }
+
+/* lines: info on the left, the 3D flyover shows through */
+.lines-screen { background: linear-gradient(90deg, rgba(14,16,20,.78) 0%, rgba(14,16,20,.35) 30%, rgba(14,16,20,0) 50%); }
+.lines-screen .topbar.pad { background: none; }
+.l-info { position: absolute; left: 6vw; top: 50%; transform: translateY(-55%); width: 340px; }
+.l-level { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.92); color: #16181d; font-weight: 700; font-size: 13px; padding: 5px 12px 5px 10px; border-radius: 20px; margin-bottom: 14px; }
+.lv-icon { font-size: 14px; letter-spacing: -2px; }

@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, HUB, BOWL, WOOD_RAMPS } from './greenFieldLayout.js';
+import { generate, SIZE, HALF, N, HUB, BOWL, WOOD_RAMPS, RIDGE } from './greenFieldLayout.js';
 import { createMapKit, colorGeo, makeRockGeo, makeTuftGeometry } from './common.js';
+import { polePositions, lineInfo } from './lines.js';
 
 const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
 
@@ -151,10 +152,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
       const r = HUB.r + 4;
       baleSpots.push([HUB.x + Math.cos(a) * r, HUB.z + Math.sin(a) * r, a + Math.PI / 2]);
     }
-    // start gates on the mega ridge and the park lines
-    const topX = L.RIDGE.x + L.RIDGE.up + L.RIDGE.top * 0.15;
-    for (const lane of L.MEGA_LANES) for (const s of [-1, 1]) baleSpots.push([topX, lane.z + s * 12, 0], [topX + 2, lane.z + s * 13.6, 0]);
-    for (const st of L.parkStarts) for (const s of [-1, 1]) baleSpots.push([st.x + s * 10, L.PARK_Z + 2, Math.PI / 2]);
+    baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions));
   }
   const { bales, baleMesh } = kit.hayBales(heightAt, baleSpots, rng);
 
@@ -164,25 +162,17 @@ export function buildGreenField({ quality = 'high' } = {}) {
   // ---------------------------------------------------------------- banners
   const banner = (x, z, yaw, text) => kit.banner(heightAt, x, z, yaw, text);
   banner(HUB.x, HUB.z - HUB.r + 2, Math.PI, 'RALLY PARK');
-  const gateX = L.RIDGE.x + L.RIDGE.up + L.RIDGE.top * 0.85;
-  for (const lane of L.MEGA_LANES) banner(gateX, lane.z, Math.PI / 2, lane.name.toUpperCase());
-  banner(-250, L.PARK_Z + 8, Math.PI, 'JUMP PARK');
 
   // ---------------------------------------------------------------- views
   const spawn = L.spawn;
-  const viewpoints = [
-    { pos: [-420, 200, 420], look: [0, 0, -60] },
-    { pos: [L.ridgeEnd + 60, 30, -210], look: [L.ridgeEnd + 140, 4, -245] },
-    { pos: [-200, 25, -20], look: [-260, 2, -150] },
-    { pos: [BOWL.x - 90, 30, BOWL.z - 90], look: [BOWL.x, -6, BOWL.z] },
-  ];
+  const viewpoints = [];
+  const lines = L.lines.map((l) => lineInfo(l, heightAt));
 
   return {
     name: 'Green Field', group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lapLength: L.LAP, update: kit.update,
+    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
     menuOrbit: { radius: 470, height: 150, target: [0, 0, -40] },
     thumbView: { pos: [-260, 140, 260], look: [-40, 0, -90] },
-    starts: { hub: spawn, mega: L.megaStarts, park: L.parkStarts },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : dirt[k]; },
   };
 }
