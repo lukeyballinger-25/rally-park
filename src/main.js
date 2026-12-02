@@ -59,7 +59,8 @@ const envGround = new THREE.Mesh(new THREE.CircleGeometry(2000, 32).rotateX(-Mat
 envGround.position.y = -2;
 envScene.add(envGround);
 const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
-scene.fog = quality === 'low' ? new THREE.Fog(ENV.fog, 170, 760) : new THREE.Fog(ENV.fog, 230, 1050);
+const fs = ENV.fogScale ?? 1;
+scene.fog = quality === 'low' ? new THREE.Fog(ENV.fog, 170 * fs, 760 * fs) : new THREE.Fog(ENV.fog, 230 * fs, 1050 * fs);
 scene.add(new THREE.HemisphereLight(ENV.hemiSky, ENV.hemiGround, 1.1));
 
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
@@ -381,6 +382,8 @@ function frame(now) {
   while (acc >= STEP && steps < 5) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
     const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
+    const cp = car.body.translation();
+    car.surfaceGrip = map.gripAt ? map.gripAt(cp.x, cp.z) : 1;
     car.step(STEP);
     mp.stepPhysics(STEP, car.body.translation());
     world.step();

@@ -39,13 +39,14 @@ export function makeLine(def, size) {
   }
 
   // s where the path first reaches a given x
-  const sAtX = (x) => {
+  const sAt = (axis, v) => {
     for (let i = 0; i < n - 1; i++) {
-      const a = pts[i][0], b = pts[i + 1][0];
-      if ((a - x) * (b - x) <= 0 && a !== b) return idx.s[i] + (x - a) / (b - a) * (idx.s[i + 1] - idx.s[i]);
+      const a = pts[i][axis], b = pts[i + 1][axis];
+      if ((a - v) * (b - v) <= 0 && a !== b) return idx.s[i] + (v - a) / (b - a) * (idx.s[i + 1] - idx.s[i]);
     }
     return null;
   };
+  const sAtX = (x) => sAt(0, x);
   const pointAt = (s) => {
     s = closed ? ((s % L) + L) % L : Math.max(0, Math.min(L, s));
     let i = 0;
@@ -75,6 +76,8 @@ export function makeLine(def, size) {
     }
     if (f.atX !== undefined) s0 = sAtX(f.atX);
     if (f.endX !== undefined) s0 = sAtX(f.endX) - f.p.length;
+    if (f.atZ !== undefined) s0 = sAt(1, f.atZ);
+    if (f.endZ !== undefined) s0 = sAt(1, f.endZ) - f.p.length;
     lastEnd = s0 + f.p.length;
     return { s0, p: f.p, end: s0 + f.p.length };
   }).sort((a, b) => a.s0 - b.s0);
@@ -127,7 +130,7 @@ export function rasterLine(line, g, bedAt, skip = null) {
       }
       const ph = line.profileAt(H.s);
       if (ph > 0) heights[k] += ph * (1 - smoothstep(W - 0.5, W + Math.max(3, ph * 1.2), H.d));
-      road[k] = Math.max(road[k], 1 - smoothstep(W, W + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
+      if (!line.noTrack) road[k] = Math.max(road[k], 1 - smoothstep(W, W + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
     }
   }
 }

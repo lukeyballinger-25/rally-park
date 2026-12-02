@@ -104,6 +104,24 @@ export function sandTexture(size = 512) {
   return toTexture(c);
 }
 
+export function snowTexture(size = 512) {
+  const P = 8;
+  const c = paint(size, (u, v) => {
+    const n = fbm(u * P, v * P, 4, 171, P) * 0.5 + 0.5;
+    const m = fbm(u * 2, v * 2, 2, 181, 2) * 0.5 + 0.5;
+    const k = 0.9 + n * 0.1;
+    return [(232 + m * 12) * k, (238 + m * 10) * k, (246 + m * 8) * k];
+  });
+  const ctx = c.getContext('2d');
+  const rng = makeRng(23);
+  for (let i = 0; i < 700; i++) {          // little sparkles and pits
+    const x = rng() * size, y = rng() * size, r = 0.4 + rng() * 1.1, b = rng() < 0.5;
+    ctx.fillStyle = b ? `rgba(255,255,255,${0.5 + rng() * 0.5})` : `rgba(170,185,205,${0.25 + rng() * 0.3})`;
+    wrapDraw(size, x, y, (px, py) => { ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); });
+  }
+  return toTexture(c);
+}
+
 export function rockTexture(size = 512) {
   const P = 6;
   const c = paint(size, (u, v) => {

@@ -13,4 +13,16 @@ export const FIREBASE_CONFIG = {
   appId: "1:22215651805:web:0cad73ad73ae64e20d0634",
 };
 
+/* It will look like this:
+export const FIREBASE_CONFIG = {
+  apiKey: "AIza...",
+  authDomain: "rally-park-xxxx.firebaseapp.com",
+  databaseURL: "https://rally-park-xxxx-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "rally-park-xxxx",
+  storageBucket: "rally-park-xxxx.appspot.com",
+  messagingSenderId: "123456789",
+  appId: "1:123456789:web:abc123",
+};
+*/
+
 export const MAX_PLAYERS = 10;      // per lobby, per map

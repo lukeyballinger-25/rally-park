@@ -150,8 +150,11 @@ export class CarPhysics {
     const hb = inp.handbrake;
     let driftGrip = s.grip.rear + (s.grip.driftRear * (1 - 0.12 * inp.throttle) - s.grip.rear) * this.drift;
     if (s.powerOversteer && inp.throttle > 0 && Math.abs(inp.steer) > 0.4 && aspeed > 9) driftGrip *= 0.78;   // power oversteer
+    // surface grip from the map (ice is slippery). 1 = normal
+    const sg = this.surfaceGrip ?? 1;
+    v.setWheelFrictionSlip(0, s.grip.front * sg); v.setWheelFrictionSlip(1, s.grip.front * sg);
     for (const i of [2, 3]) {
-      v.setWheelFrictionSlip(i, hb ? s.grip.handbrakeRear : driftGrip);
+      v.setWheelFrictionSlip(i, (hb ? s.grip.handbrakeRear : driftGrip) * sg);
       if (hb) v.setWheelBrake(i, s.handbrake);
     }
 
@@ -214,7 +217,7 @@ export class CarPhysics {
         const steerFrac = Math.max(-1, Math.min(1, this.steerAngle / Math.max(0.05, maxSteer)));   // follows the smoothed steering
         const target = steerFrac * rate * dirSign;
         if (Math.sign(target - av.y) === Math.sign(target) && Math.abs(av.y) < Math.abs(target)) {
-          av.y += (target - av.y) * Math.min(1, (s.turnAssist ?? 25) * dt);
+          av.y += (target - av.y) * Math.min(1, (s.turnAssist ?? 25) * (0.3 + 0.7 * (this.surfaceGrip ?? 1)) * dt);
           b.setAngvel(av, true);
         }
       }
@@ -224,7 +227,7 @@ export class CarPhysics {
       if (hs > 2 && !hb && this.drift < 0.3 && as > 0.002 && as < 1.2 && Math.abs(speed) > 1) {
         const back = speed < 0 ? Math.PI : 0;                 // reversing: align with the tail instead
         let err = Math.atan2(Math.sin(slip - back), Math.cos(slip - back));
-        const maxRot = (s.gripAssist ?? 3) * dt;
+        const maxRot = (s.gripAssist ?? 3) * (this.surfaceGrip ?? 1) ** 2 * dt;
         const th = Math.max(-maxRot, Math.min(maxRot, -err));
         const c = Math.cos(th), sn = Math.sin(th);
         const nv = { x: lv.x * c + lv.z * sn, y: lv.y, z: -lv.x * sn + lv.z * c };
