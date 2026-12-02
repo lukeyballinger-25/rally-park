@@ -10,6 +10,7 @@ import { Dust } from './dust.js';
 import { CarAudio } from './audio/carAudio.js';
 import { createUI } from './ui/menu.js';
 import { createGarage } from './ui/garage.js';
+import { Multiplayer } from './net/multiplayer.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -80,6 +81,8 @@ const { RAPIER, world } = phys;
 const dust = new Dust(scene, Q.dust, { color: ENV.dust });
 const smoke = new Dust(scene, Q.smoke, { color: 0xe9e9e6, grow: 3.4, rise: 0.7, drag: 1.6, alpha: 0.5 });   // tyre smoke
 const audio = new CarAudio();
+const mp = new Multiplayer({ scene, RAPIER, world, vehicles: VEHICLES, envMap, camera, params });
+const me = () => ({ name: localStorage.getItem('rp-name') || 'Player', car: VEHICLES[vehicleIdx].id });
 
 // ---------------------------------------------------------------- vehicles
 let vehicleIdx = Math.max(0, VEHICLES.findIndex((v) => v.id === localStorage.getItem('rp-vehicle')));
@@ -103,6 +106,7 @@ function spawnVehicle(idx, pos, yaw) {
   chase?.snap();
   localStorage.setItem('rp-vehicle', def.id);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+  mp.updateMe(me());
 }
 function switchVehicle() {
   const p = car.body.translation();
@@ -325,7 +329,7 @@ function detectImpacts(pv, wasGrounded, airBefore) {
 }
 
 const muteEl = document.getElementById('mute');
-function updateMuteLabel() { muteEl.textContent = audio.muted ? '🔇 M' : '🔊 M'; }
+function updateMuteLabel() { muteEl.textContent = audio.muted ? 'Muted' : ''; muteEl.style.display = audio.muted ? '' : 'none'; }
 updateMuteLabel();
 
 function soundUpdate(dt) {
@@ -378,12 +382,14 @@ function frame(now) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
     const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
     car.step(STEP);
+    mp.stepPhysics(STEP, car.body.translation());
     world.step();
     detectImpacts(pv, wasGrounded, airBefore);
     capturePose(curPos, curQuat);
     acc -= STEP; steps++;
   }
   if (steps === 5) acc = 0;
+  if (steps === 0) mp.stepPhysics(dt);       // keep other players moving while we're paused
 
   // auto-recover: stuck upside down, fell off the world, or left the map
   const p = car.body.translation();
@@ -400,6 +406,9 @@ function frame(now) {
   updateWheels();
   updateLean(dt);
   syncBales();
+  mp.render(dt, state === 'playing' || state === 'lines');
+  mp.sendLocal(dt, { pos: carPos, quat: carQuat, vel: car.body.linvel(), wy: car.body.angvel().y, steer: car.steerAngle ?? 0,
+    wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15 });
   effects(dt);
   soundUpdate(dt);
   dust.update(dt, renderer.domElement.height / Q.pixelRatio);
@@ -495,7 +504,7 @@ const ui = createUI({
   name(n) { localStorage.setItem('rp-name', n); ui.setName(n); setState('menu'); },
   go(target) {
     if (target === 'garage' || target === 'settings') returnTo = state;
-    if (target === 'menu' && (state === 'paused')) { flying = false; document.exitPointerLock?.(); }
+    if (target === 'menu' && (state === 'paused')) { flying = false; document.exitPointerLock?.(); mp.leave(); }
     if (target === 'garage') { garageIdx = vehicleIdx; showGarage(); }
     if (target === 'lines') showLines();
     setState(target === 'settings' ? (state === 'paused' ? 'settings-pause' : 'settings-menu') : target);
@@ -544,7 +553,10 @@ function garageSelect() {
   }
 }
 function startGame() {
-  spawnVehicle(vehicleIdx, map.spawn, map.spawn.heading);
+  // spread players out round the start so they don't land on top of each other
+  const a = Math.random() * Math.PI * 2, rr = 6 + Math.random() * 12;
+  spawnVehicle(vehicleIdx, { x: map.spawn.x + Math.cos(a) * rr, z: map.spawn.z + Math.sin(a) * rr * 0.5 }, map.spawn.heading);
+  mp.join(MAP_ID, me());
   flying = false;
   setState('playing');
   startAudio();
@@ -562,6 +574,7 @@ function onEscape() {
 }
 function setState(s) {
   state = s;
+  ui.setCarName(VEHICLES[vehicleIdx].name);
   keys.clear();
   if (s !== 'playing') document.exitPointerLock?.();
   const screen = s === 'playing' ? null : s.startsWith('settings') ? 'settings' : s;
@@ -586,7 +599,14 @@ function renderThumb() {
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   return renderer.domElement.toDataURL('image/jpeg', 0.82);
 }
-document.getElementById('maptag').textContent = map.name;
+ui.setMapName(map.name);
+const onlineEl = document.getElementById('online');
+mp.onChange = () => {
+  ui.setLobby(mp.statusText());
+  onlineEl.textContent = mp.joined ? `${mp.count} online` : mp.status === 'connecting' ? 'Connecting…' : '';
+  onlineEl.style.display = onlineEl.textContent ? '' : 'none';
+};
+mp.onChange();
 fpsEl.style.display = localStorage.getItem('rp-fps') === 'on' ? '' : 'none';
 ui.setCarName(VEHICLES[vehicleIdx].name);
 const savedName = localStorage.getItem('rp-name');
@@ -595,4 +615,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { renderer, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { renderer, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

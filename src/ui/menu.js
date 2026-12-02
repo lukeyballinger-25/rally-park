@@ -46,7 +46,7 @@ export function createUI(on) {
         <button class="driver" id="m-name" title="Change name"><span class="muted">Driver</span> <b id="m-name-v"></b> <span class="edit">edit</span></button>
         <div class="stack">
           <button class="btn primary" id="m-play">Play</button>
-          <button class="btn" id="m-garage">Garage <span class="muted right" id="m-car"></span></button>
+          <button class="btn" id="m-garage">Car <span class="sub" id="m-car"></span></button>
           <button class="btn" id="m-settings">Settings</button>
         </div>
       </div>
@@ -59,8 +59,9 @@ export function createUI(on) {
   // ---------------------------------------------------------------- map select
   const mapsEl = add('maps', $(`
     <div class="screen center dim">
+      <button class="back corner" data-back>‹ Back</button>
       <div class="wide-col">
-        <div class="topbar"><button class="back" data-back>‹ Back</button><h2>Choose a map</h2><span></span></div>
+        <div class="card-head"><h2>Choose a map</h2></div>
         <div class="maps">${MAPS.map((m) => `
           <button class="mapcard ${m.available ? '' : 'locked'}" data-map="${m.id}" ${m.available ? '' : 'disabled'}>
             <div class="thumb" data-thumb="${m.id}">${m.available ? '' : '<span>Soon</span>'}</div>
@@ -75,8 +76,9 @@ export function createUI(on) {
   // ---------------------------------------------------------------- garage (3D preview is drawn behind this)
   const garageEl = add('garage', $(`
     <div class="screen garage">
-      <div class="topbar pad"><button class="back" data-back>‹ Back</button><h2>Garage</h2><span class="muted" id="g-count"></span></div>
+      <button class="back corner" data-back>‹ Back</button>
       <div class="g-info">
+        <div class="eyebrow">Car</div>
         <div class="g-name" id="g-name"></div>
         <div class="muted g-desc" id="g-desc"></div>
         <div class="g-facts" id="g-facts"></div>
@@ -86,6 +88,7 @@ export function createUI(on) {
         <button class="arrow" id="g-prev" aria-label="Previous">‹</button>
         <button class="btn primary" id="g-select">Select</button>
         <button class="arrow" id="g-next" aria-label="Next">›</button>
+        <div class="count" id="g-count"></div>
       </div>
     </div>`));
   garageEl.querySelector('#g-prev').onclick = () => on.garageStep(-1);
@@ -96,7 +99,7 @@ export function createUI(on) {
   const setEl = add('settings', $(`
     <div class="screen center dim">
       <div class="card narrow">
-        <div class="topbar"><button class="back" data-back>‹ Back</button><h2>Settings</h2><span></span></div>
+        <div class="card-head"><h2>Settings</h2><button class="back" data-back>Done</button></div>
         <div class="row"><span>Graphics</span><div class="seg" id="s-quality"><button data-v="low">Low</button><button data-v="high">High</button></div></div>
         <div class="row"><span>Sound</span><div class="seg" id="s-sound"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
         <div class="row"><span>Show FPS</span><div class="seg" id="s-fps"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
@@ -108,36 +111,30 @@ export function createUI(on) {
   seg('s-sound', (v) => on.setting('sound', v));
   seg('s-fps', (v) => on.setting('fps', v));
 
-  // ---------------------------------------------------------------- pause
+  // ---------------------------------------------------------------- pause: just car, line, main menu
   const pauseEl = add('paused', $(`
-    <div class="screen center dim">
-      <div class="card narrow">
-        <h2 class="c">Paused</h2>
+    <div class="screen left pause-bg">
+      <div class="menu-col">
+        <div><div class="eyebrow">Paused</div><div class="lobby" id="p-lobby"></div></div>
         <div class="stack">
-          <button class="btn primary" id="p-resume">Resume</button>
-          <button class="btn" id="p-lines">Lines</button>
-          <button class="btn" id="p-garage">Change car</button>
-          <button class="btn" id="p-reset">Reset car</button>
-          <button class="btn" id="p-restart">Restart from start line</button>
-          <button class="btn" id="p-settings">Settings</button>
+          <button class="btn" id="p-car">Car <span class="sub" id="p-car-v"></span></button>
+          <button class="btn" id="p-line">Line</button>
           <button class="btn" id="p-menu">Main menu</button>
         </div>
+        <div class="keyhint"><kbd>Esc</kbd> back to driving</div>
       </div>
     </div>`));
-  pauseEl.querySelector('#p-resume').onclick = () => on.resume();
-  pauseEl.querySelector('#p-lines').onclick = () => on.go('lines');
-  pauseEl.querySelector('#p-garage').onclick = () => on.go('garage');
-  pauseEl.querySelector('#p-reset').onclick = () => on.reset(false);
-  pauseEl.querySelector('#p-restart').onclick = () => on.reset(true);
-  pauseEl.querySelector('#p-settings').onclick = () => on.go('settings');
+  pauseEl.querySelector('#p-car').onclick = () => on.go('garage');
+  pauseEl.querySelector('#p-line').onclick = () => on.go('lines');
   pauseEl.querySelector('#p-menu').onclick = () => on.go('menu');
 
   // ---------------------------------------------------------------- lines (the camera flies over each one)
   const LEVELS = { easy: ['Easy', '#3fbf5f', '●'], medium: ['Medium', '#3b8dff', '■'], hard: ['Hard', '#111', '◆'], pro: ['Pro', '#111', '◆◆'] };
   const linesEl = add('lines', $(`
     <div class="screen lines-screen">
-      <div class="topbar pad"><button class="back" data-back>‹ Back</button><h2>Lines</h2><span class="muted" id="l-count"></span></div>
+      <button class="back corner" data-back>‹ Back</button>
       <div class="l-info">
+        <div class="eyebrow">Line</div>
         <div class="l-level" id="l-level"></div>
         <div class="g-name" id="l-name"></div>
         <div class="muted g-desc" id="l-desc"></div>
@@ -147,6 +144,7 @@ export function createUI(on) {
         <button class="arrow" id="l-prev" aria-label="Previous">‹</button>
         <button class="btn primary" id="l-ride">Ride this line</button>
         <button class="arrow" id="l-next" aria-label="Next">›</button>
+        <div class="count" id="l-count"></div>
       </div>
     </div>`));
   linesEl.querySelector('#l-prev').onclick = () => on.lineStep(-1);
@@ -162,13 +160,16 @@ export function createUI(on) {
       current = name;
       for (const [k, el] of Object.entries(screens)) el.classList.toggle('active', k === name);
       document.body.classList.toggle('in-menu', name !== null);
+      document.body.classList.toggle('lines-open', name === 'lines');
       if (name === 'name') setTimeout(() => nameInput.focus(), 50);
       const first = screens[name]?.querySelector('.btn.primary, .mapcard:not([disabled])');
       if (name !== 'name' && first) setTimeout(() => first.focus({ preventScroll: true }), 30);
     },
     get current() { return current; },
     setName(n) { menuEl.querySelector('#m-name-v').textContent = n; nameInput.value = n; },
-    setCarName(n) { menuEl.querySelector('#m-car').textContent = n; },
+    setCarName(n) { menuEl.querySelector('#m-car').textContent = n; pauseEl.querySelector('#p-car-v').textContent = n; },
+    setMapName() {},
+    setLobby(t) { pauseEl.querySelector('#p-lobby').textContent = t; },
     setMapThumb(id, url) { const t = mapsEl.querySelector(`[data-thumb="${id}"]`); if (t) t.style.backgroundImage = `url(${url})`; },
     setSettings({ quality, sound, fps, note }) {
       const mark = (id, v) => setEl.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -194,7 +195,7 @@ export function createUI(on) {
       garageEl.querySelector('#g-stats').innerHTML = Object.entries(def.stats).map(([k, v]) =>
         `<div class="stat"><span>${k}</span><div class="bar"><i style="width:${v * 10}%"></i></div></div>`).join('');
       const sel = garageEl.querySelector('#g-select');
-      sel.textContent = selected ? 'Selected ✓' : 'Select';
+      sel.textContent = selected ? 'Selected' : 'Select';
       sel.classList.toggle('done', selected);
     },
   };
