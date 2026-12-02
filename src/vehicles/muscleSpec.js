@@ -1,0 +1,28 @@
+// Muscle car: heavy, big V8, rear-wheel drive. Brutal in a straight line, lazy in corners, loves power slides.
+export const MUSCLE = {
+  driven: 'rwd',
+  powerOversteer: true,
+  camera: { dist: 7.6, height: 2.4, look: 1.2, bonnet: [0, 0.62, 0.55] },
+  mass: 1550,
+  half: { x: 0.92, y: 0.28, z: 2.25 },
+  boxOffsetY: 0.0,
+  cabin: { x: 0.66, y: 0.18, z: 0.85, oy: 0.52, oz: -0.45 },
+  comY: -0.18,
+  inertiaScale: 1.1,
+  wheels: { x: 0.8, zFront: 1.45, zRear: -1.35, y: 0.0, radius: 0.34, rest: 0.38, travel: 0.25 },
+  suspension: { stiffness: 26, compression: 3.8, relaxation: 3.2, maxForce: 140000 },
+  grip: { front: 1.3, rear: 1.15, side: 1.0, handbrakeRear: 0.4, driftRear: 0.7 },
+  engine: { force: 4100, topSpeed: 48, reverseSpeed: 13 },   // per wheel if AWD (RWD doubles it on the rear)
+  brake: 80, handbrake: 14,
+  steer: { max: 0.55, highSpeed: 0.24, driftLock: 0.6, rate: 4.8 },
+  air: { pitch: 1.7, roll: 1.2, yaw: 0.7, damping: 1.0, level: 1.1 },
+  turnRate: 1.25,
+  gripAssist: 1.8,
+  antiRoll: 11000,
+  slideRecovery: 2.6,
+  spinAngle: 1.4,
+  driftPush: 6.0,
+  driftAssist: 1.15,
+  maxYawRate: 2.3,
+  downforce: 2.0,
+};

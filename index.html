@@ -19,20 +19,15 @@
   <div id="loading"><div class="title">RALLY PARK</div><div class="sub">Building map…</div></div>
 
   <div id="hud">
-    <div class="panel">
-      <div class="name">Green Field</div>
-      <div class="keys" id="keys">
-        <b>W/S</b> or <b>↑/↓</b> drive · <b>A/D</b> steer · <b>Space</b> handbrake<br />
-        In the air: <b>W/S</b> tilt nose · <b>A/D</b> roll<br />
-        <b>R</b> reset · <b>V</b> switch car · <b>C</b> camera · <b>F</b> free-fly · <b>M</b> mute · <b>H</b> hide this
-      </div>
-    </div>
+    <div class="tag" id="maptag">Green Field</div>
     <div class="right">
-      <button id="carbtn"></button>
       <span id="mute"></span>
       <span id="fps">-- fps</span>
-      <button id="quality"></button>
     </div>
+  </div>
+  <div id="hint">
+    <b>W A S D</b> drive · <b>Space</b> handbrake · in the air <b>W/S</b> flip <b>A/D</b> roll<br />
+    <b>R</b> reset · <b>C</b> camera · <b>V</b> next car · <b>M</b> mute · <b>Esc</b> menu · <b>H</b> help
   </div>
 
   <div id="speedo">
@@ -41,6 +36,7 @@
     <div id="rpm"><div id="rpmfill"></div></div>
   </div>
   <div id="air"></div>
+  <div id="ui"></div>
 
   <script type="module" src="src/main.js"></script>
 </body>

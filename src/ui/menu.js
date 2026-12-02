@@ -1,0 +1,169 @@
+// All menu screens as plain HTML. main.js decides which screen is showing; this file just
+// draws them and reports clicks back through the `on` handlers.
+
+const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const MAPS = [
+  { id: 'green', name: 'Green Field', desc: 'Dirt loop, jump park and ramps', available: true },
+  { id: 'canyon', name: 'Canyon Jump', desc: 'Coming soon', available: false },
+];
+
+export function createUI(on) {
+  const root = document.getElementById('ui');
+  const screens = {};
+  const add = (name, el) => { screens[name] = el; root.appendChild(el); return el; };
+
+  // ---------------------------------------------------------------- name
+  const nameEl = add('name', $(`
+    <div class="screen center">
+      <div class="card narrow">
+        <div class="eyebrow">Rally Park</div>
+        <h1>Pick a driver name</h1>
+        <p class="muted">Your friends will see this when you play online.</p>
+        <input id="name-input" maxlength="16" placeholder="Name" autocomplete="off" spellcheck="false" />
+        <div class="err" id="name-err"></div>
+        <button class="btn primary wide" id="name-go">Continue</button>
+      </div>
+    </div>`));
+  const nameInput = nameEl.querySelector('#name-input');
+  const submitName = () => {
+    const v = nameInput.value.trim().replace(/\s+/g, ' ');
+    const err = nameEl.querySelector('#name-err');
+    if (v.length < 2) { err.textContent = 'At least 2 characters'; return; }
+    if (!/^[\w .-]+$/.test(v)) { err.textContent = 'Letters, numbers, spaces, - _ . only'; return; }
+    err.textContent = '';
+    on.name(v);
+  };
+  nameEl.querySelector('#name-go').onclick = submitName;
+  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitName(); e.stopPropagation(); });
+
+  // ---------------------------------------------------------------- main menu
+  const menuEl = add('menu', $(`
+    <div class="screen left">
+      <div class="menu-col">
+        <div class="logo">RALLY<span>PARK</span></div>
+        <button class="driver" id="m-name" title="Change name"><span class="muted">Driver</span> <b id="m-name-v"></b> <span class="edit">edit</span></button>
+        <div class="stack">
+          <button class="btn primary" id="m-play">Play</button>
+          <button class="btn" id="m-garage">Garage <span class="muted right" id="m-car"></span></button>
+          <button class="btn" id="m-settings">Settings</button>
+        </div>
+      </div>
+    </div>`));
+  menuEl.querySelector('#m-play').onclick = () => on.go('maps');
+  menuEl.querySelector('#m-garage').onclick = () => on.go('garage');
+  menuEl.querySelector('#m-settings').onclick = () => on.go('settings');
+  menuEl.querySelector('#m-name').onclick = () => on.go('name');
+
+  // ---------------------------------------------------------------- map select
+  const mapsEl = add('maps', $(`
+    <div class="screen center dim">
+      <div class="wide-col">
+        <div class="topbar"><button class="back" data-back>‹ Back</button><h2>Choose a map</h2><span></span></div>
+        <div class="maps">${MAPS.map((m) => `
+          <button class="mapcard ${m.available ? '' : 'locked'}" data-map="${m.id}" ${m.available ? '' : 'disabled'}>
+            <div class="thumb" data-thumb="${m.id}">${m.available ? '' : '<span>Soon</span>'}</div>
+            <div class="mc-name">${esc(m.name)}</div>
+            <div class="mc-desc muted">${esc(m.desc)}</div>
+          </button>`).join('')}
+        </div>
+      </div>
+    </div>`));
+  mapsEl.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => on.play(b.dataset.map); });
+
+  // ---------------------------------------------------------------- garage (3D preview is drawn behind this)
+  const garageEl = add('garage', $(`
+    <div class="screen garage">
+      <div class="topbar pad"><button class="back" data-back>‹ Back</button><h2>Garage</h2><span class="muted" id="g-count"></span></div>
+      <div class="g-info">
+        <div class="g-name" id="g-name"></div>
+        <div class="muted g-desc" id="g-desc"></div>
+        <div class="g-facts" id="g-facts"></div>
+        <div class="g-stats" id="g-stats"></div>
+      </div>
+      <div class="g-bottom">
+        <button class="arrow" id="g-prev" aria-label="Previous">‹</button>
+        <button class="btn primary" id="g-select">Select</button>
+        <button class="arrow" id="g-next" aria-label="Next">›</button>
+      </div>
+    </div>`));
+  garageEl.querySelector('#g-prev').onclick = () => on.garageStep(-1);
+  garageEl.querySelector('#g-next').onclick = () => on.garageStep(1);
+  garageEl.querySelector('#g-select').onclick = () => on.garageSelect();
+
+  // ---------------------------------------------------------------- settings
+  const setEl = add('settings', $(`
+    <div class="screen center dim">
+      <div class="card narrow">
+        <div class="topbar"><button class="back" data-back>‹ Back</button><h2>Settings</h2><span></span></div>
+        <div class="row"><span>Graphics</span><div class="seg" id="s-quality"><button data-v="low">Low</button><button data-v="high">High</button></div></div>
+        <div class="row"><span>Sound</span><div class="seg" id="s-sound"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
+        <div class="row"><span>Show FPS</span><div class="seg" id="s-fps"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
+        <p class="muted small" id="s-note"></p>
+      </div>
+    </div>`));
+  const seg = (id, cb) => setEl.querySelectorAll(`#${id} button`).forEach((b) => { b.onclick = () => cb(b.dataset.v); });
+  seg('s-quality', (v) => on.setting('quality', v));
+  seg('s-sound', (v) => on.setting('sound', v));
+  seg('s-fps', (v) => on.setting('fps', v));
+
+  // ---------------------------------------------------------------- pause
+  const pauseEl = add('paused', $(`
+    <div class="screen center dim">
+      <div class="card narrow">
+        <h2 class="c">Paused</h2>
+        <div class="stack">
+          <button class="btn primary" id="p-resume">Resume</button>
+          <button class="btn" id="p-garage">Change car</button>
+          <button class="btn" id="p-reset">Reset car</button>
+          <button class="btn" id="p-restart">Restart from start line</button>
+          <button class="btn" id="p-settings">Settings</button>
+          <button class="btn" id="p-menu">Main menu</button>
+        </div>
+      </div>
+    </div>`));
+  pauseEl.querySelector('#p-resume').onclick = () => on.resume();
+  pauseEl.querySelector('#p-garage').onclick = () => on.go('garage');
+  pauseEl.querySelector('#p-reset').onclick = () => on.reset(false);
+  pauseEl.querySelector('#p-restart').onclick = () => on.reset(true);
+  pauseEl.querySelector('#p-settings').onclick = () => on.go('settings');
+  pauseEl.querySelector('#p-menu').onclick = () => on.go('menu');
+
+  root.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => on.back(); });
+
+  // ---------------------------------------------------------------- api
+  let current = null;
+  return {
+    show(name) {
+      current = name;
+      for (const [k, el] of Object.entries(screens)) el.classList.toggle('active', k === name);
+      document.body.classList.toggle('in-menu', name !== null);
+      if (name === 'name') setTimeout(() => nameInput.focus(), 50);
+      const first = screens[name]?.querySelector('.btn.primary, .mapcard:not([disabled])');
+      if (name !== 'name' && first) setTimeout(() => first.focus({ preventScroll: true }), 30);
+    },
+    get current() { return current; },
+    setName(n) { menuEl.querySelector('#m-name-v').textContent = n; nameInput.value = n; },
+    setCarName(n) { menuEl.querySelector('#m-car').textContent = n; },
+    setMapThumb(id, url) { const t = mapsEl.querySelector(`[data-thumb="${id}"]`); if (t) t.style.backgroundImage = `url(${url})`; },
+    setSettings({ quality, sound, fps, note }) {
+      const mark = (id, v) => setEl.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+      mark('s-quality', quality); mark('s-sound', sound); mark('s-fps', fps);
+      setEl.querySelector('#s-note').textContent = note || '';
+    },
+    setGarage(def, i, n, selected) {
+      garageEl.querySelector('#g-name').textContent = def.name;
+      garageEl.querySelector('#g-desc').textContent = def.desc;
+      garageEl.querySelector('#g-count').textContent = `${i + 1} / ${n}`;
+      const f = def.facts;
+      garageEl.querySelector('#g-facts').innerHTML =
+        `<div><b>${f.top}</b><span>km/h top</span></div><div><b>${f.zeroTo100}s</b><span>0–100</span></div><div><b>${f.drive}</b><span>drive</span></div>`;
+      garageEl.querySelector('#g-stats').innerHTML = Object.entries(def.stats).map(([k, v]) =>
+        `<div class="stat"><span>${k}</span><div class="bar"><i style="width:${v * 10}%"></i></div></div>`).join('');
+      const sel = garageEl.querySelector('#g-select');
+      sel.textContent = selected ? 'Selected ✓' : 'Select';
+      sel.classList.toggle('done', selected);
+    },
+  };
+}

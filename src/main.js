@@ -8,6 +8,8 @@ import { CarPhysics } from './carPhysics.js';
 import { VEHICLES } from './vehicles/index.js';
 import { Dust } from './dust.js';
 import { CarAudio } from './audio/carAudio.js';
+import { createUI } from './ui/menu.js';
+import { createGarage } from './ui/garage.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -16,12 +18,6 @@ const Q = quality === 'low'
   ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200, smoke: 160 }
   : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500, smoke: 420 };
 
-const qBtn = document.getElementById('quality');
-qBtn.textContent = `Quality: ${quality === 'low' ? 'Low' : 'High'}`;
-qBtn.onclick = () => {
-  localStorage.setItem('rp-quality', quality === 'low' ? 'high' : 'low');
-  if (params.has('q')) location.search = ''; else location.reload();
-};
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: Q.antialias, powerPreference: 'high-performance' });
@@ -104,17 +100,13 @@ function spawnVehicle(idx, pos, yaw) {
   chase?.setVehicle(spec.camera);
   chase?.snap();
   localStorage.setItem('rp-vehicle', def.id);
-  carBtn.textContent = `🚗 ${def.name}  (V)`;
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
 }
 function switchVehicle() {
   const p = car.body.translation();
   spawnVehicle((vehicleIdx + 1) % VEHICLES.length, p, car.yaw());
 }
-const carBtn = document.getElementById('carbtn');
-carBtn.onclick = (e) => { e.currentTarget.blur(); switchVehicle(); };
-const startAudio = () => audio.start().catch((e) => console.warn('audio failed', e));
-addEventListener('pointerdown', startAudio);
+const startAudio = () => audio.start().then(() => audio.setActive(state === 'playing')).catch((e) => console.warn('audio failed', e));
 
 // ---------------------------------------------------------------- cameras
 const chase = new ChaseCamera(camera, map.heightAt);
@@ -124,15 +116,22 @@ let flying = false;
 // ---------------------------------------------------------------- input
 const keys = new Set();
 addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') { e.preventDefault(); onEscape(); return; }
+  if (state === 'garage') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') garageStep(-1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') garageStep(1);
+    if (e.code === 'Enter') garageSelect();
+    return;
+  }
+  if (state !== 'playing') return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  startAudio();
   if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
   if (e.code === 'KeyR') resetCar(false);
   if (e.code === 'KeyV') switchVehicle();
   if (e.code === 'KeyC' && !flying) chase.cycle();
-  if (e.code === 'KeyH') document.querySelector('#hud .panel').classList.toggle('hidden');
+  if (e.code === 'KeyH') hintEl.classList.toggle('show');
   if (e.code === 'KeyF') {
     flying = !flying;
     if (flying) fly.setView(camera.position.clone(), carPos.clone());
@@ -146,7 +145,7 @@ const down = (...codes) => codes.some((c) => keys.has(c));
 function readInput() {
   if (window.__rpFrozen) return;
   const inp = car.input;
-  if (flying) { Object.assign(inp, { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 }); return; }
+  if (flying || state !== 'playing') { Object.assign(inp, { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 }); return; }
   const up = down('KeyW', 'ArrowUp') ? 1 : 0;
   const dn = down('KeyS', 'ArrowDown') ? 1 : 0;
   const left = down('KeyA', 'ArrowLeft') ? 1 : 0;
@@ -358,11 +357,14 @@ let frames = 0, fpsT = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  requestAnimationFrame(frame);
+
+  if (state === 'garage') { garage.render(dt); return; }
 
   readInput();
   acc += dt;
   let steps = 0;
-  if (window.__rpPause) acc = 0;
+  if (window.__rpPause || state !== 'playing') acc = 0;
   while (acc >= STEP && steps < 5) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
     const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
@@ -376,7 +378,7 @@ function frame(now) {
 
   // auto-recover: stuck upside down, fell off the world, or left the map
   const p = car.body.translation();
-  if (car.upsideDownTime > 2) resetCar(false);
+  if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
   if (p.y < -30 || Math.abs(p.x) > 250 || Math.abs(p.z) > 250) resetCar(true);
 
   // interpolate between physics steps for smooth motion
@@ -394,17 +396,16 @@ function frame(now) {
   smoke.update(dt, renderer.domElement.height / Q.pixelRatio);
 
   const lv = car.body.linvel();
-  if (flying) fly.update(dt);
-  else chase.update(dt, carPos, carQuat, lv, car.speed);
+  if (MENU_STATES.has(state)) orbitCamera(dt);
+  else if (state === 'playing') { if (flying) fly.update(dt); else chase.update(dt, carPos, carQuat, lv, car.speed); }
   updateSun();
   renderer.render(scene, camera);
 
   kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { fpsEl.textContent = `${Math.round(frames / fpsT)} fps`; frames = 0; fpsT = 0; }
-  requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+requestAnimationFrame((t) => { last = t; frame(t); });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -412,5 +413,107 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// ---------------------------------------------------------------- menus
+// states: name → menu → maps → playing ⇄ paused.  garage + settings open from menu or pause.
+var state = 'menu';
+const MENU_STATES = new Set(['name', 'menu', 'maps', 'settings-menu']);
+let returnTo = 'menu';                      // where garage / settings go back to
+const hintEl = document.getElementById('hint');
+let hintTimer = 0;
+const garage = createGarage(renderer, envMap, VEHICLES);
+let garageIdx = vehicleIdx;
+let orbitA = 0.6;
+function orbitCamera(dt) {
+  orbitA += dt * 0.045;
+  camera.position.set(Math.cos(orbitA) * 165, 62, Math.sin(orbitA) * 165);
+  camera.lookAt(0, 4, 0);
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+
+const ui = createUI({
+  name(n) { localStorage.setItem('rp-name', n); ui.setName(n); setState('menu'); },
+  go(target) {
+    if (target === 'garage' || target === 'settings') returnTo = state;
+    if (target === 'menu' && (state === 'paused')) { flying = false; document.exitPointerLock?.(); }
+    if (target === 'garage') { garageIdx = vehicleIdx; showGarage(); }
+    setState(target === 'settings' ? (state === 'paused' ? 'settings-pause' : 'settings-menu') : target);
+  },
+  back() { onEscape(); },
+  play() { startGame(); },
+  resume() { setState('playing'); },
+  reset(toStart) { resetCar(toStart); setState('playing'); },
+  garageStep: (d) => garageStep(d),
+  garageSelect: () => garageSelect(),
+  setting(k, v) {
+    if (k === 'quality') {
+      if (v !== quality) { localStorage.setItem('rp-quality', v); if (params.has('q')) location.search = ''; else location.reload(); }
+    } else if (k === 'sound') { audio.setMuted(v === 'off'); updateMuteLabel(); }
+    else if (k === 'fps') { localStorage.setItem('rp-fps', v); fpsEl.style.display = v === 'on' ? '' : 'none'; }
+    refreshSettings();
+  },
+});
+function refreshSettings() {
+  ui.setSettings({ quality, sound: audio.muted ? 'off' : 'on', fps: localStorage.getItem('rp-fps') === 'on' ? 'on' : 'off',
+    note: 'Use Low on slower laptops. Changing graphics reloads the game.' });
+}
+function showGarage() {
+  garage.show(garageIdx);
+  ui.setGarage(VEHICLES[garageIdx], garageIdx, VEHICLES.length, garageIdx === vehicleIdx);
+}
+function garageStep(d) { garageIdx = (garageIdx + d + VEHICLES.length) % VEHICLES.length; showGarage(); }
+function garageSelect() {
+  if (returnTo === 'paused') {
+    if (garageIdx !== vehicleIdx) { const p = car.body.translation(); spawnVehicle(garageIdx, p, car.yaw()); }
+    setState('playing');
+  } else {
+    vehicleIdx = garageIdx;
+    localStorage.setItem('rp-vehicle', VEHICLES[vehicleIdx].id);
+    ui.setCarName(VEHICLES[vehicleIdx].name);
+    showGarage();
+    setTimeout(() => { if (state === 'garage') setState('menu'); }, 350);
+  }
+}
+function startGame() {
+  spawnVehicle(vehicleIdx, map.spawn, map.spawn.heading);
+  flying = false;
+  setState('playing');
+  startAudio();
+  hintEl.classList.add('show');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 7000);
+}
+function onEscape() {
+  if (state === 'playing') setState('paused');
+  else if (state === 'paused') setState('playing');
+  else if (state === 'garage' || state === 'settings-pause' || state === 'settings-menu') setState(returnTo);
+  else if (state === 'maps') setState('menu');
+  else if (state === 'name' && localStorage.getItem('rp-name')) setState('menu');
+}
+function setState(s) {
+  state = s;
+  keys.clear();
+  if (s !== 'playing') document.exitPointerLock?.();
+  const screen = s === 'playing' ? null : s.startsWith('settings') ? 'settings' : s;
+  if (screen === 'settings') refreshSettings();
+  ui.show(screen);
+  document.body.classList.toggle('playing', s === 'playing');
+  document.body.classList.toggle('paused', s === 'paused' || s === 'settings-pause' || (s === 'garage' && returnTo === 'paused'));
+  audio.setActive(s === 'playing');
+  if (s === 'playing') { chase.snap(); last = performance.now(); }
+}
+
+// map thumbnail for the map picker: one render from above
+{
+  camera.position.set(-150, 95, 150); camera.lookAt(0, 0, 0); camera.fov = 50; camera.updateProjectionMatrix();
+  updateSun();
+  renderer.render(scene, camera);
+  ui.setMapThumb('green', renderer.domElement.toDataURL('image/jpeg', 0.8));
+}
+fpsEl.style.display = localStorage.getItem('rp-fps') === 'on' ? '' : 'none';
+ui.setCarName(VEHICLES[vehicleIdx].name);
+const savedName = localStorage.getItem('rp-name');
+if (savedName) ui.setName(savedName);
+setState(savedName ? 'menu' : 'name');
+
 document.getElementById('loading').classList.add('hide');
-window.__rp = { audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

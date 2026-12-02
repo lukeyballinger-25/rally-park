@@ -6,6 +6,7 @@ export class CarAudio {
     this.ctx = null;
     this.ready = false;
     this.muted = localStorage.getItem('rp-muted') === '1';
+    this.active = false;
     this.sound = { engine: 'rally4', gearbox: 'rally', volume: 0.85 };
     this.gearbox = new Gearbox();
     this.lastGear = 1;
@@ -20,7 +21,7 @@ export class CarAudio {
 
     // master chain: everything → compressor (glues it together, stops clipping) → speakers
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.9;
+    this.master.gain.value = this.muted || !this.active ? 0 : 0.9;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     this.master.connect(comp).connect(ctx.destination);
@@ -85,7 +86,17 @@ export class CarAudio {
   setMuted(m) {
     this.muted = m;
     localStorage.setItem('rp-muted', m ? '1' : '0');
-    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
+    this.applyGain();
+  }
+
+  // silent while in menus / paused
+  setActive(on) {
+    this.active = on;
+    this.applyGain();
+  }
+
+  applyGain() {
+    if (this.master) this.master.gain.setTargetAtTime(this.muted || !this.active ? 0 : 0.9, this.ctx.currentTime, 0.08);
   }
 
   // called every frame

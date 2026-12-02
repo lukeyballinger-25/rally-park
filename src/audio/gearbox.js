@@ -7,6 +7,8 @@ export const GEARBOX_PRESETS = {
   quad: { idle: 1700, limit: 10500, up: 10000, down: 6200, gears: [1120, 760, 560, 430, 345], reverse: 950, shiftTime: 0.11 },
   buggy: { idle: 900, limit: 7000, up: 6600, down: 3600, gears: [470, 300, 220, 175], reverse: 450, shiftTime: 0.15 },
   monster: { idle: 900, limit: 6800, up: 6400, down: 3300, gears: [320, 180], reverse: 320, shiftTime: 0.32 },
+  drift: { idle: 900, limit: 7600, up: 7200, down: 4200, gears: [540, 380, 290, 230, 192, 164], reverse: 500, shiftTime: 0.15 },
+  muscle: { idle: 800, limit: 6500, up: 6200, down: 3200, gears: [390, 260, 180, 129], reverse: 380, shiftTime: 0.2 },
   truck: { idle: 750, limit: 6400, up: 6000, down: 3000, gears: [330, 215, 162, 132], reverse: 300, shiftTime: 0.28 },
 };
 

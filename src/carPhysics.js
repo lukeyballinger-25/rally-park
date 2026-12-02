@@ -148,7 +148,8 @@ export class CarPhysics {
     }
     // handbrake locks the rear; while drifting the rear stays loose (and looser on throttle)
     const hb = inp.handbrake;
-    const driftGrip = s.grip.rear + (s.grip.driftRear * (1 - 0.12 * inp.throttle) - s.grip.rear) * this.drift;
+    let driftGrip = s.grip.rear + (s.grip.driftRear * (1 - 0.12 * inp.throttle) - s.grip.rear) * this.drift;
+    if (s.powerOversteer && inp.throttle > 0 && Math.abs(inp.steer) > 0.4 && aspeed > 9) driftGrip *= 0.78;   // power oversteer
     for (const i of [2, 3]) {
       v.setWheelFrictionSlip(i, hb ? s.grip.handbrakeRear : driftGrip);
       if (hb) v.setWheelBrake(i, s.handbrake);
@@ -183,6 +184,7 @@ export class CarPhysics {
       this.slip = slip;
       const as = Math.abs(slip);
       if (hb && hs > 7) this.drift = 1;
+      else if (s.powerOversteer && inp.throttle > 0 && as > 0.15 && hs > 8) this.drift = Math.max(this.drift, 0.75);
       else if (as > 0.12 && inp.throttle > 0 && hs > 6) this.drift = Math.max(this.drift - dt * 0.12, 0);
       else this.drift = Math.max(0, this.drift - dt * (as < 0.12 ? 1.5 : 0.8));
 
