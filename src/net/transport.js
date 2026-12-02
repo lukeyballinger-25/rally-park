@@ -7,8 +7,8 @@
 // events: onPlayer(pid, info), onState(pid, string), onLeave(pid)
 
 import { FIREBASE_CONFIG, MAX_PLAYERS } from './config.js';
+import { getDb } from './firebase.js';
 
-const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const newId = () => Math.random().toString(36).slice(2, 10);
 const timeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} timed out`)), ms))]);
 
@@ -24,11 +24,7 @@ function firebaseTransport() {
     kind: 'online', pid,
     onPlayer() {}, onState() {}, onLeave() {},
     async join(mapId, me) {
-      if (!db) {
-        const app = await import(FB + 'firebase-app.js');
-        F = await import(FB + 'firebase-database.js');
-        db = F.getDatabase(app.initializeApp(FIREBASE_CONFIG));
-      }
+      if (!db) ({ F, db } = await timeout(getDb(), 10000, 'Loading'));
       // first lobby for this map with room in it
       let n = 1;
       for (; n < 50; n++) {

@@ -140,6 +140,7 @@ export function createUI(on) {
         <div class="g-name" id="l-name"></div>
         <div class="muted g-desc" id="l-desc"></div>
         <div class="g-facts" id="l-facts"></div>
+        <div class="l-board" id="l-board"></div>
       </div>
       <div class="g-bottom">
         <button class="arrow" id="l-prev" aria-label="Previous">‹</button>
@@ -186,6 +187,7 @@ export function createUI(on) {
       linesEl.querySelector('#l-facts').innerHTML =
         `<div><b>${line.length >= 1000 ? (line.length / 1000).toFixed(1) + ' km' : line.length + ' m'}</b><span>${line.closed ? 'lap' : 'length'}</span></div><div><b>${line.jumps}</b><span>jumps</span></div>`;
     },
+    setLineBoard(html) { linesEl.querySelector('#l-board').innerHTML = `<div class="eyebrow">Best times</div>${html}`; },
     setGarage(def, i, n, selected) {
       garageEl.querySelector('#g-name').textContent = def.name;
       garageEl.querySelector('#g-desc').textContent = def.desc;

@@ -28,6 +28,9 @@ export const RALLY_CAR = {
   downforce: 3.0,              // N per (m/s)^2
 };
 
+// every car builds speed this much slower than its full engine force (jumps are about timing your run-up)
+export const ACCEL = 0.5;
+
 export class CarPhysics {
   constructor(RAPIER, world, spawn, spec = RALLY_CAR) {
     this.R = RAPIER;
@@ -125,7 +128,7 @@ export class CarPhysics {
     let engine = 0, brake = 0;
     if (inp.throttle > 0) {
       if (speed < -1) brake = s.brake;
-      else engine = s.engine.force * inp.throttle * Math.max(0, 1 - (speed / s.engine.topSpeed) ** 2);
+      else engine = s.engine.force * ACCEL * inp.throttle * Math.max(0, 1 - (speed / s.engine.topSpeed) ** 4);
     }
     if (inp.brake > 0) {
       if (speed > 1) brake = s.brake * inp.brake;
@@ -201,10 +204,13 @@ export class CarPhysics {
       }
       this.slip = slip;
       const as = Math.abs(slip);
+      // a drift only lasts while you hold it (gas + steering into the slide). Let go of the steering,
+      // counter-steer, or get the nose mostly pointing forward and the grip comes back
+      const holding = -inp.steer * Math.sign(slip) > 0.3;
       if (hb && hs > 7) this.drift = 1;
-      else if (s.powerOversteer && inp.throttle > 0 && as > 0.15 && hs > 8) this.drift = Math.max(this.drift, 0.75);
-      else if (as > 0.12 && inp.throttle > 0 && hs > 6) this.drift = Math.max(this.drift - dt * 0.12, 0);
-      else this.drift = Math.max(0, this.drift - dt * (as < 0.12 ? 1.5 : 0.8));
+      else if (s.powerOversteer && inp.throttle > 0 && as > 0.2 && hs > 8 && holding) this.drift = Math.max(this.drift, 0.75);
+      else if (as > 0.3 && inp.throttle > 0 && hs > 6 && holding) this.drift = Math.max(this.drift - dt * 0.15, 0);
+      else this.drift = Math.max(0, this.drift - dt * (as < 0.35 ? 3.5 : 1.2));
 
       const slipRate = (slip - this.prevSlip) / dt;
       this.prevSlip = slip;
@@ -239,7 +245,7 @@ export class CarPhysics {
           // drift assist: hold a slide angle you choose with the steering —
           // steer into the turn for more angle, counter-steer to straighten out
           const into = -inp.steer * Math.sign(slip);                  // +1 = steering into the drift
-          const target = (0.5 + 0.35 * into) * Math.sign(slip);
+          const target = Math.max(0, 0.2 + 0.5 * into) * Math.sign(slip);      // no steering = ease out of it
           const k = this.drift * s.driftAssist;
           av.y += (2.5 * slipRate - 10 * (target - slip)) * k * dt;
           b.setAngvel(av, true);

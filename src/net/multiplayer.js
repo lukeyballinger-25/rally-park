@@ -84,6 +84,9 @@ export class Multiplayer {
     T.pos.set(a[0], a[1], a[2]); T.quat.set(a[3], a[4], a[5], a[6]).normalize();
     T.vel.set(a[7], a[8], a[9]); T.wy = a[10]; T.steer = a[11];
     T.wheelY = [a[12], a[13], a[14], a[15]]; T.air = a[16] > 0;
+    const horn = a[17] > 0;
+    if (horn && !p.horn && this.audio) p.horn = this.audio.makeHorn(p.info.car);
+    p.hornOn = horn;
     p.recvT = performance.now() / 1000;
     if (!p.seen || p.stale) { p.pos.copy(T.pos); p.quat.copy(T.quat); p.ghost = true; p.wasSolid = false; }
     p.seen = true; p.stale = false;
@@ -107,6 +110,7 @@ export class Multiplayer {
   }
 
   buildCar(p) {
+    p.horn?.dispose(); p.horn = null;          // a different car has a different horn
     if (p.vis) { this.scene.remove(p.vis.root); p.vis.root.traverse((o) => o.geometry?.dispose()); }
     if (p.body) this.world.removeRigidBody(p.body);
     const def = this.vehicles.find((v) => v.id === p.info.car) || this.vehicles[0];
@@ -143,6 +147,7 @@ export class Multiplayer {
     this.scene.remove(p.vis.root);
     p.vis.root.traverse((o) => o.geometry?.dispose());
     if (p.body) this.world.removeRigidBody(p.body);
+    p.horn?.dispose();
     p.tag.remove();
     this.remotes.delete(pid);
     this.onChange();
@@ -184,7 +189,8 @@ export class Multiplayer {
   render(dt, showTags) {
     const cam = this.camera, W = innerWidth, H = innerHeight;
     for (const p of this.remotes.values()) {
-      if (!p.seen || p.stale) { p.tag.style.display = 'none'; continue; }
+      if (!p.seen || p.stale) { p.tag.style.display = 'none'; p.horn?.set(false); continue; }
+      if (p.horn) p.horn.set(p.hornOn, Math.max(0, 1 - p.pos.distanceTo(cam.position) / 300) ** 1.5);
       const v = p.vis, T = p.target;
       v.root.position.copy(p.pos);
       v.root.quaternion.copy(p.quat);
@@ -215,11 +221,13 @@ export class Multiplayer {
     if (!this.joined) return;
     this.sendT += dt;
     const moving = Math.hypot(s.vel.x, s.vel.y, s.vel.z) > 0.3 || Math.abs(s.wy) > 0.1;
-    if (this.sendT < (moving ? SEND_MOVING : SEND_IDLE)) return;
+    const hornChanged = !!s.horn !== !!this.hornSent;
+    if (this.sendT < (moving ? SEND_MOVING : SEND_IDLE) && !hornChanged) return;
+    this.hornSent = !!s.horn;
     this.sendT = 0;
     this.t.send([
       r(s.pos.x), r(s.pos.y), r(s.pos.z), r(s.quat.x, 1e4), r(s.quat.y, 1e4), r(s.quat.z, 1e4), r(s.quat.w, 1e4),
-      r(s.vel.x, 10), r(s.vel.y, 10), r(s.vel.z, 10), r(s.wy), r(s.steer), ...s.wheelY.map((y) => r(y)), s.air ? 1 : 0,
+      r(s.vel.x, 10), r(s.vel.y, 10), r(s.vel.z, 10), r(s.wy), r(s.steer), ...s.wheelY.map((y) => r(y)), s.air ? 1 : 0, s.horn ? 1 : 0,
     ].join(','));
   }
 

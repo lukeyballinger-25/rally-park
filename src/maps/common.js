@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../noise.js';
 import * as TX from '../textures.js';
+import { finishAt } from './lines.js';
 
 export const TILE = 192;
 
@@ -217,6 +218,7 @@ export function createMapKit({ group, heights, N, size, low }) {
       banner(heightAt, p.x, p.z, p.heading, L.name.toUpperCase(), half);
       const sx = Math.cos(p.heading), sz = -Math.sin(p.heading);
       for (const s of [-1, 1]) bales.push([p.x + sx * (half + 2) * s, p.z + sz * (half + 2) * s, p.heading]);
+      if (!L.closed) { const f = L.pointAt(finishAt(L)); banner(heightAt, f.x, f.z, f.heading, 'FINISH', half); }
     }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
     const list = lines.flatMap((L) => polesAt(L, keep));

@@ -10,6 +10,9 @@ import { Dust } from './dust.js';
 import { CarAudio } from './audio/carAudio.js';
 import { createUI } from './ui/menu.js';
 import { createGarage } from './ui/garage.js';
+import { CinematicCamera } from './cinematicCam.js';
+import { LineTimer, fmtTime } from './lineTimer.js';
+import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
 
 // ---------------------------------------------------------------- quality
@@ -82,7 +85,77 @@ const { RAPIER, world } = phys;
 const dust = new Dust(scene, Q.dust, { color: ENV.dust });
 const smoke = new Dust(scene, Q.smoke, { color: 0xe9e9e6, grow: 3.4, rise: 0.7, drag: 1.6, alpha: 0.5 });   // tyre smoke
 const audio = new CarAudio();
+let hornWas = false;
 const mp = new Multiplayer({ scene, RAPIER, world, vehicles: VEHICLES, envMap, camera, params });
+mp.audio = audio;
+
+// ---------------------------------------------------------------- line times + live leaderboards
+const timer = new LineTimer(map.lines);
+const lb = createLeaderboard(params);
+let boards = null;                         // { lineKey: [{ uid, n, t, c }] fastest first }
+let boardLine = null, boardUntil = 0, boardDirty = true;
+const runEl = document.getElementById('run'), boardEl = document.getElementById('board');
+let runMsgUntil = 0;
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const lineByKey = (k) => map.lines.find((l) => l.key === k);
+const myBest = (key) => boards?.[key]?.find((r) => r.uid === lb.uid)?.t ?? null;
+lb.watch(MAP_ID, (b) => {
+  // tell everyone about new records (not on the first load, and not your own)
+  if (boards) for (const [key, rows] of Object.entries(b)) {
+    const was = boards[key]?.[0], now = rows[0], line = lineByKey(key);
+    if (!now || !line || now.uid === lb.uid) continue;
+    if (!was || was.uid !== now.uid || was.t !== now.t) mp.toast(`🏆 ${now.n} set the record on ${line.name}: ${fmtTime(now.t)}`);
+    else {
+      const mine = boards[key].findIndex((r) => r.uid === lb.uid), mineNow = rows.findIndex((r) => r.uid === lb.uid);
+      if (mine >= 0 && mineNow > mine) mp.toast(`${rows[mineNow - 1].n} beat your time on ${line.name}`);
+    }
+  }
+  boards = b; boardDirty = true;
+  if (state === 'lines') ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
+});
+function boardHtml(line, top = 5) {
+  const rows = boards?.[line.key] || [], mi = rows.findIndex((r) => r.uid === lb.uid);
+  const list = rows.slice(0, top).map((r, i) => [i, r]);
+  if (mi >= top) list.push([mi, rows[mi]]);
+  if (!list.length) return `<div class="b-empty">No times yet. Set the first one!</div>`;
+  return list.map(([i, r]) => `<div class="b-row${r.uid === lb.uid ? ' me' : ''}"><span>${i + 1}</span><b>${esc(r.n)}</b><i>${fmtTime(r.t)}</i></div>`).join('');
+}
+function nearestLine() {
+  const p = car.body.translation();
+  let best = map.lines[0], bd = Infinity;
+  for (const l of map.lines) for (let k = 0; k < l.path.length; k += 3) { const q = l.path[k], d = (q[0] - p.x) ** 2 + (q[2] - p.z) ** 2; if (d < bd) { bd = d; best = l; } }
+  return best;
+}
+function runMsg(html, secs) { runEl.innerHTML = html; runEl.classList.add('show'); runMsgUntil = performance.now() + secs * 1000; }
+function timerFrame(dt) {
+  const ev = state === 'playing' && !flying ? timer.update(dt, carPos) : (timer.jump(), null);
+  if (ev?.type === 'start') { boardLine = ev.line; boardDirty = true; runMsgUntil = 0; }
+  if (ev?.type === 'cancel') runMsg(`<div class="r-name">${esc(ev.line.name)}</div><div class="r-sub">Run cancelled · ${ev.reason}</div>`, 2.5);
+  if (ev?.type === 'finish') {
+    const line = ev.line, prev = myBest(line.key), t = ev.time;
+    const gap = (ms) => ms < 60000 ? (ms / 1000).toFixed(2) : fmtTime(ms);
+    const verdict = prev === null ? 'First time on this line!' : t < prev ? `New best! −${gap(prev - t)}s` : `+${gap(t - prev)}s off your best`;
+    runMsg(`<div class="r-name">${esc(line.name)}</div><div class="r-time">${fmtTime(t)}</div><div class="r-sub${prev === null || t < prev ? ' good' : ''}">${verdict}</div>`, 5);
+    lb.submit(MAP_ID, line.key, { n: me().name, t, c: VEHICLES[vehicleIdx].id });
+    boardLine = line; boardUntil = performance.now() + 9000; boardDirty = true;
+  }
+  // live clock
+  const now = performance.now();
+  if (timer.running) {
+    const best = myBest(timer.line.key);
+    runEl.innerHTML = `<div class="r-name">${esc(timer.line.name)}</div><div class="r-time">${fmtTime(timer.time)}</div>${best !== null ? `<div class="r-sub">Best ${fmtTime(best)}</div>` : ''}`;
+    runEl.classList.add('show');
+  } else if (now > runMsgUntil) runEl.classList.remove('show');
+  // leaderboard: during a run, just after one, or while Tab is held
+  const tab = keys.has('Tab') && state === 'playing';
+  const show = state === 'playing' && (timer.running || now < boardUntil || tab);
+  if (tab && !timer.running && now > boardUntil) { const l = nearestLine(); if (l !== boardLine) { boardLine = l; boardDirty = true; } }
+  if (show && boardDirty && boardLine) {
+    boardEl.innerHTML = `<div class="b-head">${esc(boardLine.name)}<small>${lb.online ? 'live' : 'this device'}</small></div>${boardHtml(boardLine)}`;
+    boardDirty = false;
+  }
+  boardEl.classList.toggle('show', show && !!boardLine);
+}
 const me = () => ({ name: localStorage.getItem('rp-name') || 'Player', car: VEHICLES[vehicleIdx].id });
 
 // ---------------------------------------------------------------- vehicles
@@ -99,11 +172,12 @@ function spawnVehicle(idx, pos, yaw) {
   }
   vehicleIdx = idx;
   spec = def.spec;
+  timer.cancel(); timer.jump();
   car = new CarPhysics(RAPIER, world, { x: pos.x, y: map.heightAt(pos.x, pos.z) + rideHeight(spec), z: pos.z, heading: yaw }, spec);
   carVis = def.build(spec, undefined, envMap);
   scene.add(carVis.root);
-  audio.setVehicle(def.sound);
-  chase?.setVehicle(spec.camera);
+  audio.setVehicle(def.sound, def.id);
+  chase?.setVehicle(spec.camera, new THREE.Box3().setFromObject(carVis.root), carVis.root);
   chase?.snap();
   localStorage.setItem('rp-vehicle', def.id);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
@@ -118,12 +192,26 @@ const startAudio = () => audio.start().then(() => audio.setActive(state === 'pla
 // ---------------------------------------------------------------- cameras
 const chase = new ChaseCamera(camera, map.heightAt);
 const fly = new FlyCamera(camera, renderer.domElement, map.heightAt);
+const cine = new CinematicCamera(camera, map.heightAt, map.trees);
 let flying = false;
+// C cycles: chase → roof → cinematic
+const CAM_NAMES = ['Chase cam', 'Roof cam', 'Cinematic'];
+let camMode = Math.min(2, +localStorage.getItem('rp-cam') || 0);
+const camLabel = document.getElementById('camlabel');
+let camLabelT = 0;
+function setCam(m, announce = true) {
+  camMode = m;
+  localStorage.setItem('rp-cam', m);
+  if (m < 2) chase.setMode(m); else cine.reset();
+  if (announce) { camLabel.textContent = CAM_NAMES[m]; camLabel.classList.add('show'); clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 1300); }
+}
+setCam(camMode, false);
 
 // ---------------------------------------------------------------- input
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape') { e.preventDefault(); onEscape(); return; }
+  if (e.code === 'Tab') e.preventDefault();
   if (state === 'lines') {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') lineStep(-1);
     if (e.code === 'ArrowRight' || e.code === 'KeyD') lineStep(1);
@@ -142,7 +230,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
   if (e.code === 'KeyR') resetCar(false);
-  if (e.code === 'KeyC' && !flying) chase.cycle();
+  if (e.code === 'KeyC' && !flying) setCam((camMode + 1) % 3);
   if (e.code === 'KeyH') hintEl.classList.toggle('show');
   if (e.code === 'KeyF') {
     flying = !flying;
@@ -172,6 +260,7 @@ function readInput() {
 
 function resetCar(toSpawn) {
   if (toSpawn) {
+    timer.cancel(); timer.jump();
     car.reset({ x: map.spawn.x, y: map.heightAt(map.spawn.x, map.spawn.z) + rideHeight(spec) + 0.2, z: map.spawn.z }, map.spawn.heading);
   } else {
     const p = car.body.translation();
@@ -410,9 +499,12 @@ function frame(now) {
   updateLean(dt);
   syncBales();
   mp.render(dt, state === 'playing' || state === 'lines');
+  const hornOn = state === 'playing' && keys.has('KeyE');
+  if (hornOn !== hornWas) { audio.horn(hornOn); hornWas = hornOn; }
   mp.sendLocal(dt, { pos: carPos, quat: carQuat, vel: car.body.linvel(), wy: car.body.angvel().y, steer: car.steerAngle ?? 0,
-    wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15 });
+    wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15, horn: hornOn });
   effects(dt);
+  timerFrame(dt);
   soundUpdate(dt);
   dust.update(dt, renderer.domElement.height / Q.pixelRatio);
   smoke.update(dt, renderer.domElement.height / Q.pixelRatio);
@@ -420,7 +512,11 @@ function frame(now) {
   const lv = car.body.linvel();
   if (MENU_STATES.has(state)) orbitCamera(dt);
   else if (state === 'lines') lineCamera(dt);
-  else if (state === 'playing') { if (flying) fly.update(dt); else chase.update(dt, carPos, carQuat, lv, car.speed); }
+  else if (state === 'playing') {
+    if (flying) fly.update(dt);
+    else if (camMode === 2) cine.update(dt, carPos, carQuat, lv);
+    else chase.update(dt, carPos, carQuat, lv, car.speed);
+  }
   updateSun();
   map.update(camera.position);
   renderer.render(scene, camera);
@@ -467,16 +563,19 @@ function showLines() {
   lcPos.copy(camera.position);
   camera.getWorldDirection(lcLook).multiplyScalar(30).add(camera.position);
   ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
+  ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
 }
 function lineStep(d) {
   lineIdx = (lineIdx + d + map.lines.length) % map.lines.length;
   lineT = 0;
   ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
+  ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
 }
 function lineRide() {
   const s = map.lines[lineIdx].start;
   car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+  timer.cancel(); timer.jump();
   setState('playing');
 }
 function lineCamera(dt) {
@@ -586,7 +685,7 @@ function setState(s) {
   document.body.classList.toggle('playing', s === 'playing');
   document.body.classList.toggle('paused', s === 'paused' || s === 'lines' || s === 'settings-pause' || (s === 'garage' && returnTo === 'paused'));
   audio.setActive(s === 'playing');
-  if (s === 'playing') { chase.snap(); last = performance.now(); }
+  if (s === 'playing') { chase.snap(); cine.reset(); last = performance.now(); }
 }
 
 // map pictures for the map picker (saved images, so every map shows one)
@@ -618,4 +717,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { renderer, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

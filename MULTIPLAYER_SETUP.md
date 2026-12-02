@@ -27,11 +27,24 @@
             }
           }
         }
+      },
+      "times": {
+        ".read": true,
+        "$map": {
+          "$line": {
+            "$uid": {
+              ".write": true,
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('t').isNumber() && newData.child('t').val() > 3000 && newData.child('t').val() < 900000 && newData.child('c').isString() && newData.child('c').val().length <= 12 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          }
+        }
       }
     }
   }
 }
 ```
+
+(The `times` part is for the line leaderboards. It only lets a player save a time that beats their own best.)
 
 5. Click the **gear icon → Project settings**. Under **Your apps**, click the **web icon `</>`**,
    give it a nickname (e.g. `rally-park-web`) and click **Register app** (skip Firebase Hosting).

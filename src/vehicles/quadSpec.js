@@ -1,7 +1,7 @@
 // Sport quad bike: very light, rear-wheel drive, short wheelbase, twitchy and great in the air.
 export const QUAD = {
   driven: 'rwd',
-  camera: { dist: 5.0, height: 1.9, look: 1.0, bonnet: [0, 1.45, -0.28] },
+  camera: { dist: 5.0, height: 1.9, look: 1.0, bonnet: [0, 1.45, -0.28], pov: true },
   mass: 330,
   half: { x: 0.5, y: 0.22, z: 0.85 },
   boxOffsetY: 0.08,

@@ -23,7 +23,7 @@ export const canyonX = (z) => 70 * Math.sin(z * 0.0045 + 0.6) + 25 * Math.sin(z 
 // narrow points: bridges and jumps (w = half width at the top)
 const NARROWS = [
   { z: -420, w: 22 }, { z: 430, w: 22 },                     // bridges
-  { z: -290, w: 14 }, { z: -140, w: 20 }, { z: 120, w: 40 },   // jump gaps
+  { z: -290, w: 14 }, { z: -140, w: 20 }, { z: 120, w: 34 },   // jump gaps
 ];
 export function halfWidth(z) {
   let w = 105 + 25 * Math.sin(z * 0.007 + 2);
@@ -61,7 +61,7 @@ export const LINE_DEFS = [
     ],
   },
   {
-    name: 'Mega Canyon', level: 'pro', desc: 'Off the edge of the mesa and 80 m over the canyon. Go flat out.',
+    name: 'Mega Canyon', level: 'pro', desc: 'Off the edge of the mesa and 68 m over the canyon. Go flat out.',
     pts: [[mesaEnd - 140, 120], [rim(120, 1) + 280, 120]], smooth: 2, W: 9,
     features: [
       { endX: rim(120, -1), p: P(kick(23, 3.5)) },

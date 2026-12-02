@@ -1,5 +1,6 @@
 // All car sound: engine (AudioWorklet synth) + tyres on gravel/grass, skids, wind, landings and crashes.
 import { Gearbox, GEARBOX_PRESETS } from './gearbox.js';
+import { Horn } from './horn.js';
 
 export class CarAudio {
   constructor() {
@@ -76,8 +77,10 @@ export class CarAudio {
   }
 
   // switch engine sound + gearbox when the player changes vehicle
-  setVehicle(sound) {
+  setVehicle(sound, id = 'rally') {
     this.sound = { ...this.sound, ...sound };
+    this.hornId = id;
+    if (this.ready) { this.hornNode?.dispose(); this.hornNode = new Horn(this.ctx, this.master, id); }
     this.gearbox = new Gearbox(GEARBOX_PRESETS[this.sound.gearbox]);
     this.lastGear = 1;
     if (this.ready) { this.makeEngine(); this.engineGain.gain.value = this.sound.volume; }
@@ -126,6 +129,11 @@ export class CarAudio {
     this.windGain.gain.setTargetAtTime(w * w * 0.22 + (c === 0 ? 0.04 : 0), t, 0.1);
     this.windLP.frequency.setTargetAtTime(350 + v * 22, t, 0.1);
   }
+
+  // your horn (held while the key is down)
+  horn(on) { if (this.ready) { if (!this.hornNode) this.hornNode = new Horn(this.ctx, this.master, this.hornId); this.hornNode.set(on); } }
+  // a horn for another player's car
+  makeHorn(id) { return this.ready ? new Horn(this.ctx, this.master, id) : null; }
 
   land(strength, at) { if (this.ready) this.oneShot(this.thumpBuf, Math.min(1, 0.25 + strength) * 0.9, 0.9 + Math.random() * 0.2, at); }
   crash(strength, at) { if (this.ready) this.oneShot(this.crashBuf, Math.min(1, strength) * 0.8, 0.85 + Math.random() * 0.3, at); }

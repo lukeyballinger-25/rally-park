@@ -142,7 +142,20 @@ export function lineInfo(line, heightAt) {
   return {
     name: line.name, desc: line.desc, level: line.level, length: Math.round(line.L), jumps: line.feats.filter((f) => f.p.h > 1).length,
     start: { ...line.start }, path, closed: line.closed,
+    // for the line timer: start gate, finish gate (same gate for a lap), track half width
+    key: line.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    W: line.W, gateS: (line.startAt ?? 4) + 6, finishS: line.closed ? (line.startAt ?? 4) + 6 : finishAt(line),
+    gatePt: line.pointAt((line.startAt ?? 4) + 6), finishPt: line.pointAt(line.closed ? (line.startAt ?? 4) + 6 : finishAt(line)),
   };
+}
+
+// where an open line's finish gate goes: near the end, but never on a jump or its landing
+export function finishAt(line) {
+  const clear = (s) => line.feats.every((f) => s < f.s0 - 10 || s > f.end + 8);
+  for (let s = line.L - 6; s > line.L - 60; s -= 2) if (clear(s)) return s;   // as near the end as possible
+  let s = line.L - 12;
+  for (const f of line.feats) if (s > f.s0 - 10 && s < f.end + 8) s = f.s0 - 12;
+  return s;
 }
 
 // Marker poles along both edges every `every` metres, for a sense of direction
