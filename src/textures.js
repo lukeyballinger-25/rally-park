@@ -83,6 +83,27 @@ export function dirtTexture(size = 512) {
   return toTexture(c);
 }
 
+export function sandTexture(size = 512) {
+  const P = 8;
+  const c = paint(size, (u, v) => {
+    const n = fbm(u * P, v * P, 4, 131, P) * 0.5 + 0.5;
+    const m = fbm(u * 2, v * 2, 2, 141, 2) * 0.5 + 0.5;
+    // soft wind ripples
+    const rip = 0.5 + 0.5 * Math.sin((v * 22 + fbm(u * 4, v * 4, 2, 151, 4) * 2.2) * Math.PI * 2);
+    const k = 0.86 + n * 0.2 + rip * 0.06;
+    return [(214 + m * 16) * k, (172 + m * 10) * k, (124 + m * 6) * k];
+  });
+  const ctx = c.getContext('2d');
+  const rng = makeRng(19);
+  for (let i = 0; i < 900; i++) {
+    const x = rng() * size, y = rng() * size, r = 0.5 + rng() * 1.4;
+    const g = 120 + rng() * 80;
+    ctx.fillStyle = `rgba(${g + 30},${g},${g - 30},${0.35 + rng() * 0.4})`;
+    wrapDraw(size, x, y, (px, py) => { ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); });
+  }
+  return toTexture(c);
+}
+
 export function rockTexture(size = 512) {
   const P = 6;
   const c = paint(size, (u, v) => {

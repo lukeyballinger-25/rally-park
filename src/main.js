@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { buildGreenField } from './maps/greenField.js';
+import { MAP_DEFS } from './maps/index.js';
 import { FlyCamera } from './flyCam.js';
 import { ChaseCamera } from './chaseCam.js';
 import { createPhysics } from './physics.js';
@@ -14,6 +14,8 @@ import { createGarage } from './ui/garage.js';
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
 const quality = params.get('q') || localStorage.getItem('rp-quality') || 'high';
+const MAP_ID = MAP_DEFS[params.get('map')] ? params.get('map') : MAP_DEFS[localStorage.getItem('rp-map')] ? localStorage.getItem('rp-map') : 'green';
+const ENV = MAP_DEFS[MAP_ID].env;
 const Q = quality === 'low'
   ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200, smoke: 160 }
   : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500, smoke: 420 };
@@ -33,12 +35,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2000);
 
 // ---------------------------------------------------------------- sky + light
-const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(145));
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - ENV.sunElevation), THREE.MathUtils.degToRad(145));
 const sky = new Sky();
 sky.scale.setScalar(1800);
 const su = sky.material.uniforms;
-su.turbidity.value = 2.2;
-su.rayleigh.value = 2.2;
+su.turbidity.value = ENV.sky.turbidity;
+su.rayleigh.value = ENV.sky.rayleigh;
 su.mieCoefficient.value = 0.004;
 su.mieDirectionalG.value = 0.8;
 su.sunPosition.value.copy(sunDir);
@@ -52,12 +54,12 @@ envSky.scale.setScalar(1000);
 for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = su[k].value;
 envSky.material.uniforms.sunPosition.value.copy(sunDir);
 envScene.add(envSky);
-const envGround = new THREE.Mesh(new THREE.CircleGeometry(2000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4d5a34 }));
+const envGround = new THREE.Mesh(new THREE.CircleGeometry(2000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ENV.ground }));
 envGround.position.y = -2;
 envScene.add(envGround);
 const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
-scene.fog = quality === 'low' ? new THREE.Fog(0xaec6df, 170, 760) : new THREE.Fog(0xaec6df, 230, 1050);
-scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5b5236, 1.1));
+scene.fog = quality === 'low' ? new THREE.Fog(ENV.fog, 170, 760) : new THREE.Fog(ENV.fog, 230, 1050);
+scene.add(new THREE.HemisphereLight(ENV.hemiSky, ENV.hemiGround, 1.1));
 
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
 sun.castShadow = true;
@@ -70,12 +72,12 @@ sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
 
 // ---------------------------------------------------------------- world
-const map = buildGreenField({ quality });
+const map = MAP_DEFS[MAP_ID].build({ quality });
 scene.add(map.group);
 const phys = await createPhysics(map);
 const { RAPIER, world } = phys;
 
-const dust = new Dust(scene, Q.dust);
+const dust = new Dust(scene, Q.dust, { color: ENV.dust });
 const smoke = new Dust(scene, Q.smoke, { color: 0xe9e9e6, grow: 3.4, rise: 0.7, drag: 1.6, alpha: 0.5 });   // tyre smoke
 const audio = new CarAudio();
 
@@ -402,10 +404,7 @@ function frame(now) {
   else if (state === 'playing') { if (flying) fly.update(dt); else chase.update(dt, carPos, carQuat, lv, car.speed); }
   updateSun();
   map.update(camera.position);
-  const fogFar = scene.fog.far, fogNear = scene.fog.near;
-  scene.fog.near = 400; scene.fog.far = 1600;
   renderer.render(scene, camera);
-  scene.fog.near = fogNear; scene.fog.far = fogFar;
 
   kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
   frames++; fpsT += dt;
@@ -446,7 +445,13 @@ const ui = createUI({
     setState(target === 'settings' ? (state === 'paused' ? 'settings-pause' : 'settings-menu') : target);
   },
   back() { onEscape(); },
-  play() { startGame(); },
+  play(id) {
+    if (!id || id === MAP_ID) { startGame(); return; }
+    // a different map: save the choice and reload straight into it
+    localStorage.setItem('rp-map', id);
+    sessionStorage.setItem('rp-autoplay', '1');
+    if (params.has('map')) { params.set('map', id); location.search = params.toString(); } else location.reload();
+  },
   resume() { setState('playing'); },
   reset(toStart) { resetCar(toStart); setState('playing'); },
   garageStep: (d) => garageStep(d),
@@ -514,14 +519,25 @@ function setState(s) {
   camera.position.set(...map.thumbView.pos); camera.lookAt(...map.thumbView.look); camera.fov = 50; camera.updateProjectionMatrix();
   updateSun();
   map.update(camera.position);
+  const fogFar = scene.fog.far, fogNear = scene.fog.near;
+  scene.fog.near = 400; scene.fog.far = 1600;
   renderer.render(scene, camera);
-  ui.setMapThumb('green', renderer.domElement.toDataURL('image/jpeg', 0.8));
+  scene.fog.near = fogNear; scene.fog.far = fogFar;
+  const url = renderer.domElement.toDataURL('image/jpeg', 0.75);
+  ui.setMapThumb(MAP_ID, url);
+  try { localStorage.setItem(`rp-thumb-${MAP_ID}`, url); } catch { /* storage full: skip */ }
 }
+for (const id of Object.keys(MAP_DEFS)) {
+  const t = id !== MAP_ID && localStorage.getItem(`rp-thumb-${id}`);
+  if (t) ui.setMapThumb(id, t);
+}
+document.getElementById('maptag').textContent = map.name;
 fpsEl.style.display = localStorage.getItem('rp-fps') === 'on' ? '' : 'none';
 ui.setCarName(VEHICLES[vehicleIdx].name);
 const savedName = localStorage.getItem('rp-name');
 if (savedName) ui.setName(savedName);
 setState(savedName ? 'menu' : 'name');
+if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
 window.__rp = { renderer, setState: (x) => setState(x), get state() { return state; }, startGame: () => startGame(), audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

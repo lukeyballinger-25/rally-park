@@ -1,0 +1,13 @@
+// All maps. Each entry: build(opts) -> map, env = sky/fog/light colours.
+import { buildGreenField } from './greenField.js';
+import { buildCanyon, CANYON_ENV } from './canyon.js';
+
+export const GREEN_ENV = {
+  fog: 0xaec6df, sky: { turbidity: 2.2, rayleigh: 2.2 }, hemiSky: 0xcfe3ff, hemiGround: 0x5b5236,
+  ground: 0x4d5a34, dust: 0xa88563, sunElevation: 38,
+};
+
+export const MAP_DEFS = {
+  green: { build: buildGreenField, env: GREEN_ENV },
+  canyon: { build: buildCanyon, env: CANYON_ENV },
+};

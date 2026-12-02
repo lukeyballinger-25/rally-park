@@ -1,0 +1,254 @@
+// Shared building blocks for maps: tiled terrain with distance detail, per-tile instancing
+// (so far grass/trees can be skipped), banners, wooden kickers, hay bales and prop helpers.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeRng } from '../noise.js';
+import * as TX from '../textures.js';
+
+export const TILE = 192;
+
+export function createMapKit({ group, heights, N, size, low }) {
+  const HALF = size / 2, TN = size / TILE;
+  const Hg = (j, i) => heights[Math.min(N - 1, Math.max(0, i)) * N + Math.min(N - 1, Math.max(0, j))];
+  const slopeAt = (j, i) => {
+    const nx = -(Hg(j + 1, i) - Hg(j - 1, i)) / 2, nz = -(Hg(j, i + 1) - Hg(j, i - 1)) / 2;
+    return 1 - 1 / Math.hypot(nx, 1, nz);
+  };
+  const slopeXZ = (x, z) => slopeAt(Math.round(x + HALF), Math.round(z + HALF));
+  const tileOf = (x, z) => {
+    const tx = Math.min(TN - 1, Math.max(0, Math.floor((x + HALF) / TILE)));
+    const tz = Math.min(TN - 1, Math.max(0, Math.floor((z + HALF) / TILE)));
+    return tz * TN + tx;
+  };
+  const centres = [];
+  const tileCentre = (t) => centres[t] || (centres[t] = [-HALF + (t % TN + 0.5) * TILE, -HALF + (Math.floor(t / TN) + 0.5) * TILE]);
+  const tileDist2 = (t, cam) => {
+    const [cx, cz] = tileCentre(t);
+    const dx = Math.max(Math.abs(cam.x - cx) - TILE / 2, 0), dz = Math.max(Math.abs(cam.z - cz) - TILE / 2, 0);
+    return dx * dx + dz * dz;
+  };
+
+  // ---------------------------------------------------------------- terrain
+  // Each tile has a detailed mesh for close up and a coarse one for far away. A short skirt
+  // hangs off every tile edge so you never see gaps where a detailed tile meets a coarse one.
+  // splat(x, z, k, slope, out) fills out[0..2] for the terrain shader.
+  const terrainTiles = [];
+  let nearTerrain = 300;
+  function buildTerrain(material, splat, { nearStep = low ? 3 : 2, farStep = 8, near = low ? 230 : 330 } = {}) {
+    nearTerrain = near;
+    const sp = [0, 0, 0];
+    const tileMesh = (tx, tz, step) => {
+      const seg = TILE / step, row = seg + 1, count = row * row + row * 4;
+      const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), spl = new Float32Array(count * 3);
+      const index = [];
+      const vert = (v, j, i, drop = 0) => {
+        const x = -HALF + j, z = -HALF + i, k = i * N + j;
+        pos[v * 3] = x; pos[v * 3 + 1] = heights[k] - drop; pos[v * 3 + 2] = z;
+        // normals measured over the mesh spacing, so steep edges don't shimmer into a saw-tooth
+        const nx = -(Hg(j + step, i) - Hg(j - step, i)) / (2 * step), nz = -(Hg(j, i + step) - Hg(j, i - step)) / (2 * step);
+        const l = Math.hypot(nx, 1, nz);
+        nrm[v * 3] = nx / l; nrm[v * 3 + 1] = 1 / l; nrm[v * 3 + 2] = nz / l;
+        splat(x, z, k, 1 - 1 / l, sp);
+        spl[v * 3] = sp[0]; spl[v * 3 + 1] = sp[1]; spl[v * 3 + 2] = sp[2];
+      };
+      for (let r = 0; r <= seg; r++) for (let c = 0; c <= seg; c++) vert(r * row + c, tx * TILE + c * step, tz * TILE + r * step);
+      for (let r = 0; r < seg; r++) for (let c = 0; c < seg; c++) {
+        const a = r * row + c, b = a + 1, d = a + row, e = d + 1;
+        index.push(a, d, b, b, d, e);
+      }
+      // skirts: each edge gets a row of vertices 3 m lower (both windings, so it shows from either side)
+      let v = row * row;
+      for (const rc of [(t) => [t, 0], (t) => [seg, t], (t) => [t, seg], (t) => [0, t]]) {
+        const start = v;
+        for (let t = 0; t <= seg; t++) { const [c, r] = rc(t); vert(v++, tx * TILE + c * step, tz * TILE + r * step, 3); }
+        for (let t = 0; t < seg; t++) {
+          const [c0, r0] = rc(t), [c1, r1] = rc(t + 1);
+          const a = r0 * row + c0, b = r1 * row + c1, d = start + t, e = start + t + 1;
+          index.push(a, d, b, b, d, e, a, b, d, b, e, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      geo.setAttribute('splat', new THREE.BufferAttribute(spl, 3));
+      geo.setIndex(index);
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = true;
+      mesh.name = 'terrain';
+      return mesh;
+    };
+    for (let tz = 0; tz < TN; tz++) for (let tx = 0; tx < TN; tx++) {
+      const nearM = tileMesh(tx, tz, nearStep), farM = tileMesh(tx, tz, farStep);
+      farM.visible = false;
+      group.add(nearM, farM);
+      terrainTiles.push({ near: nearM, far: farM, t: tz * TN + tx });
+    }
+  }
+
+  // ---------------------------------------------------------------- per-tile instancing
+  const tiled = [];
+  function instanceByTile(geo, mat, list, place, { shadow = true, dist = Infinity, lod = null } = {}) {
+    const byTile = new Map();
+    for (const item of list) {
+      const t = tileOf(item[0], item[1]);
+      if (!byTile.has(t)) byTile.set(t, []);
+      byTile.get(t).push(item);
+    }
+    const m = new THREE.Matrix4(), col = new THREE.Color();
+    for (const [t, items] of byTile) {
+      const im = new THREE.InstancedMesh(geo, mat, items.length);
+      items.forEach((it, i) => { col.setRGB(1, 1, 1); place(it, m, col); im.setMatrixAt(i, m); im.setColorAt(i, col); });
+      im.castShadow = shadow; im.receiveShadow = true;
+      im.computeBoundingSphere();
+      group.add(im);
+      if (!lod) { tiled.push({ mesh: im, t, min: 0, dist }); continue; }
+      // simpler copy for far away, sharing the same placements
+      const far = new THREE.InstancedMesh(lod.geo, mat, items.length);
+      far.instanceMatrix = im.instanceMatrix; far.instanceColor = im.instanceColor;
+      far.castShadow = false; far.receiveShadow = false;
+      far.computeBoundingSphere();
+      group.add(far);
+      tiled.push({ mesh: im, t, min: 0, dist: lod.dist }, { mesh: far, t, min: lod.dist, dist });
+    }
+  }
+
+  function update(cam) {
+    for (const o of tiled) {
+      const d2 = tileDist2(o.t, cam);
+      o.mesh.visible = d2 < o.dist * o.dist && d2 >= o.min * o.min;
+    }
+    for (const o of terrainTiles) {
+      const near = tileDist2(o.t, cam) < nearTerrain * nearTerrain;
+      o.near.visible = near; o.far.visible = !near;
+    }
+  }
+
+  // ---------------------------------------------------------------- props
+  const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 6, 10);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.6, metalness: 0.4 });
+  function banner(heightAt, x, z, yaw, text) {         // yaw = direction you drive through it
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);   // sideways
+    let gy = Infinity;
+    for (const s of [-1, 1]) {
+      const px = x + sx * 7.5 * s, pz = z + sz * 7.5 * s;
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(px, heightAt(px, pz) + 3, pz);
+      post.castShadow = true;
+      group.add(post);
+      gy = Math.min(gy, heightAt(px, pz));
+    }
+    const mat = new THREE.MeshStandardMaterial({ map: TX.bannerTexture(text), roughness: 0.8 });
+    for (const flip of [0, Math.PI]) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), mat);
+      b.position.set(x, Math.max(gy, heightAt(x, z)) + 5.1, z);
+      b.rotation.y = yaw + flip;
+      b.castShadow = true;
+      group.add(b);
+    }
+  }
+
+  // wooden kickers: { x, z, a (heading), L, W, H }
+  function woodRamps(heightAt, list) {
+    const ramps = [];
+    const wood = TX.woodTexture();
+    wood.repeat.set(1 / 2.4, 1 / 2.4);
+    const mat = new THREE.MeshStandardMaterial({ map: wood, roughness: 0.85 });
+    for (const r of list) {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      for (let t = 1; t <= 20; t++) { const u = (t / 20) * r.L; shape.lineTo(u, r.H * (u / r.L) ** 1.7); }
+      shape.lineTo(r.L, 0);
+      shape.lineTo(0, 0);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: r.W, bevelEnabled: false });
+      geo.translate(0, 0, -r.W / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      let y = Infinity;
+      for (const [u, v] of [[0, -1], [0, 1], [1, -1], [1, 1], [0.5, 0]]) {
+        const px = r.x + Math.cos(r.a) * u * r.L - Math.sin(r.a) * v * r.W / 2;
+        const pz = r.z + Math.sin(r.a) * u * r.L + Math.cos(r.a) * v * r.W / 2;
+        y = Math.min(y, heightAt(px, pz));
+      }
+      mesh.position.set(r.x, y - 0.05, r.z);
+      mesh.rotation.y = -r.a;
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      ramps.push({ geometry: geo, position: mesh.position.clone(), rotationY: mesh.rotation.y });
+    }
+    return ramps;
+  }
+
+  // knock-about hay bales: spots = [x, z, yaw]
+  function hayBales(heightAt, spots, rng) {
+    const geo = new THREE.CylinderGeometry(0.7, 0.7, 1.3, 16);
+    geo.rotateZ(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ map: TX.strawTexture(), roughness: 1 });
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
+    im.count = spots.length;
+    const bales = [];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    spots.forEach(([x, z, yaw], idx) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (rng() - 0.5) * 0.3);
+      const y = heightAt(x, z) + 0.68;
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+      im.setMatrixAt(idx, m);
+      bales.push({ x, y, z, q: [q.x, q.y, q.z, q.w] });
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    group.add(im);
+    return { bales, baleMesh: im };
+  }
+
+  return { HALF, TN, Hg, slopeAt, slopeXZ, tileOf, tileCentre, buildTerrain, instanceByTile, update, banner, woodRamps, hayBales };
+}
+
+// ---------------------------------------------------------------- geometry helpers
+export function colorGeo(geo, hex, rng, jitter = 0) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.attributes.position;
+  if (jitter) {
+    // jitter shared corners identically so faces stay connected
+    const key = (i) => `${pos.getX(i).toFixed(2)},${pos.getY(i).toFixed(2)},${pos.getZ(i).toFixed(2)}`;
+    const offs = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const k = key(i);
+      if (!offs.has(k)) offs.set(k, [(rng() - 0.5) * jitter, (rng() - 0.5) * jitter, (rng() - 0.5) * jitter]);
+    }
+    const keys = Array.from({ length: pos.count }, (_, i) => key(i));
+    for (let i = 0; i < pos.count; i++) {
+      const o = offs.get(keys[i]);
+      pos.setXYZ(i, pos.getX(i) + o[0], pos.getY(i) + o[1], pos.getZ(i) + o[2]);
+    }
+  }
+  const c = new THREE.Color(hex);
+  const cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const k = 0.9 + rng() * 0.2;
+    cols[i * 3] = c.r * k; cols[i * 3 + 1] = c.g * k; cols[i * 3 + 2] = c.b * k;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.deleteAttribute('uv');
+  g.computeVertexNormals();
+  return g;
+}
+
+export function makeRockGeo(hex = 0x8a857d, seed = 43, jitter = 0.45) {
+  return colorGeo(new THREE.IcosahedronGeometry(1, 1), hex, makeRng(seed), jitter);
+}
+
+export function makeTuftGeometry() {
+  // 3 crossed cards, each with a front and back face (so every side gets the "up" normal)
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const p = new THREE.PlaneGeometry(1.1, 0.75).translate(0, 0.375, 0);
+    p.rotateY((i * Math.PI) / 3);
+    parts.push(p);
+  }
+  const g = mergeGeometries(parts);
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); // soft, even lighting on the blades
+  return g;
+}
