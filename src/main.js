@@ -7,6 +7,7 @@ import { createPhysics } from './physics.js';
 import { CarPhysics, RALLY_CAR } from './carPhysics.js';
 import { buildRallyCar } from './carVisual.js';
 import { Dust } from './dust.js';
+import { CarAudio } from './audio/carAudio.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -69,6 +70,9 @@ const car = new CarPhysics(RAPIER, world, map.spawn, RALLY_CAR);
 const carVis = buildRallyCar(RALLY_CAR);
 scene.add(carVis.root);
 const dust = new Dust(scene, Q.dust);
+const audio = new CarAudio();
+const startAudio = () => audio.start().catch((e) => console.warn('audio failed', e));
+addEventListener('pointerdown', startAudio);
 
 // ---------------------------------------------------------------- cameras
 const chase = new ChaseCamera(camera, map.heightAt);
@@ -81,6 +85,8 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
+  startAudio();
+  if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
   if (e.code === 'KeyR') resetCar(false);
   if (e.code === 'KeyC' && !flying) chase.cycle();
   if (e.code === 'KeyH') document.querySelector('#hud .panel').classList.toggle('hidden');
@@ -205,6 +211,51 @@ function updateSun() {
   sun.position.copy(focus).addScaledVector(sunDir, 300);
 }
 
+// ---------------------------------------------------------------- sound
+let sinceLanding = 1;
+function detectImpacts(pv, wasGrounded, airBefore) {
+  const v = car.body.linvel();
+  sinceLanding += STEP;
+  if (wasGrounded === 0 && car.grounded > 0 && airBefore > 0.25) {
+    audio.land(Math.min(1, Math.max(0, -pv.y) / 11));
+    sinceLanding = 0;
+  }
+  const dv = Math.hypot(v.x - pv.x, v.y - pv.y + 9.81 * STEP, v.z - pv.z);
+  if (dv > (sinceLanding < 0.35 ? 6 : 1.6)) audio.crash(Math.min(1, dv / 9));
+}
+
+const muteEl = document.getElementById('mute');
+function updateMuteLabel() { muteEl.textContent = audio.muted ? '🔇 M' : '🔊 M'; }
+updateMuteLabel();
+
+function soundUpdate(dt) {
+  const v = car.vehicle, lv = car.body.linvel(), q = car.body.rotation();
+  const hSpeed = Math.hypot(lv.x, lv.z);
+  let contact = 0, dirt = 0;
+  for (let i = 0; i < 4; i++) {
+    if (!v.wheelIsInContact(i)) continue;
+    contact++;
+    const p = v.wheelContactPoint(i);
+    if (p) dirt += map.dirtAt(p.x, p.z);
+  }
+  dirt = contact ? dirt / contact : 0;
+  // sideways speed = sliding
+  const lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y); // car's left axis (x,z)
+  const side = Math.abs(lv.x * lx + lv.z * lz);
+  let slide = Math.max(0, (side - 1.5) / 5);
+  if (car.input.handbrake && hSpeed > 4) slide += 0.5;
+  if (car.input.throttle && hSpeed < 7 && contact) slide += 0.45 * (1 - hSpeed / 7);   // wheelspin on launch
+  audio.update(dt, {
+    speed: car.speed, hSpeed, throttle: car.input.throttle, brake: car.input.brake,
+    grounded: contact >= 2, handbrake: car.input.handbrake, contact: contact / 4, dirt, slide,
+  });
+  const st = audio.state;
+  gearEl.textContent = st.gear === -1 ? 'R' : st.gear;
+  rpmEl.style.width = `${Math.min(100, (st.rpm / 7700) * 100)}%`;
+  rpmEl.classList.toggle('red', st.rpm > 7000);
+}
+const gearEl = document.getElementById('gear'), rpmEl = document.getElementById('rpmfill');
+
 // ---------------------------------------------------------------- loop
 const STEP = 1 / 60;
 let acc = 0, last = performance.now();
@@ -221,8 +272,10 @@ function frame(now) {
   if (window.__rpPause) acc = 0;
   while (acc >= STEP && steps < 5) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
+    const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
     car.step(STEP);
     world.step();
+    detectImpacts(pv, wasGrounded, airBefore);
     capturePose(curPos, curQuat);
     acc -= STEP; steps++;
   }
@@ -242,6 +295,7 @@ function frame(now) {
   updateWheels();
   syncBales();
   effects(dt);
+  soundUpdate(dt);
   dust.update(dt, renderer.domElement.height / Q.pixelRatio);
 
   const lv = car.body.linvel();
@@ -264,4 +318,4 @@ addEventListener('resize', () => {
 });
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { map, camera, car, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { audio, map, camera, car, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

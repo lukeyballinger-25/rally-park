@@ -24,16 +24,21 @@
       <div class="keys" id="keys">
         <b>W/S</b> or <b>↑/↓</b> drive · <b>A/D</b> steer · <b>Space</b> handbrake<br />
         In the air: <b>W/S</b> tilt nose · <b>A/D</b> roll<br />
-        <b>R</b> reset · <b>C</b> camera · <b>F</b> free-fly · <b>H</b> hide this
+        <b>R</b> reset · <b>C</b> camera · <b>F</b> free-fly · <b>M</b> mute · <b>H</b> hide this
       </div>
     </div>
     <div class="right">
+      <span id="mute"></span>
       <span id="fps">-- fps</span>
       <button id="quality"></button>
     </div>
   </div>
 
-  <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
+  <div id="speedo">
+    <div class="gearrow"><span id="gear">1</span><span id="kmh">0</span></div>
+    <small>km/h</small>
+    <div id="rpm"><div id="rpmfill"></div></div>
+  </div>
   <div id="air"></div>
 
   <script type="module" src="src/main.js"></script>
