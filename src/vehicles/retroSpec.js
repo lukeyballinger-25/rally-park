@@ -1,0 +1,26 @@
+// 80s turbo rally monster: light, wild, turbo lag, tail-happy. Harder to tame than the hatch.
+export const RETRO_RALLY = {
+  driven: 'awd',
+  camera: { dist: 7.0, height: 2.4, look: 1.2, bonnet: [0, 0.6, 0.65] },
+  mass: 980,
+  half: { x: 0.9, y: 0.3, z: 1.85 },
+  boxOffsetY: 0.0,
+  cabin: { x: 0.62, y: 0.2, z: 0.9, oy: 0.52, oz: -0.3 },
+  comY: -0.18,
+  inertiaScale: 0.9,
+  wheels: { x: 0.82, zFront: 1.25, zRear: -1.2, y: 0.0, radius: 0.34, rest: 0.4, travel: 0.3 },
+  suspension: { stiffness: 32, compression: 4.4, relaxation: 3.6, maxForce: 100000 },
+  grip: { front: 1.42, rear: 1.3, side: 1.0, handbrakeRear: 0.45, driftRear: 0.76 },
+  engine: { force: 3900, topSpeed: 45, reverseSpeed: 13 },
+  turboLag: 0.9,              // seconds for the turbo to come on boost (power builds after you floor it)
+  brake: 58, handbrake: 10,
+  steer: { max: 0.62, highSpeed: 0.2, driftLock: 0.55, rate: 6.0 },
+  air: { pitch: 1.9, roll: 1.4, yaw: 0.8, damping: 1.0, level: 1.0 },
+  antiRoll: 7000,
+  slideRecovery: 2.6,
+  spinAngle: 1.4,
+  driftPush: 5.0,
+  driftAssist: 0.88,
+  maxYawRate: 2.6,
+  downforce: 2.5,
+};

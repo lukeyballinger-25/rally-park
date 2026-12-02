@@ -188,7 +188,6 @@ function updateWheels() {
     w.steer.rotation.y = v.wheelSteering(i) ?? 0;
     w.spin.rotation.x = v.wheelRotation(i) ?? 0;
   }
-  carVis.update?.();
 }
 
 // body lean: roll outward in corners, squat when accelerating, dive when braking (visual only)
@@ -212,6 +211,8 @@ function updateLean(dt) {
   lean.roll += lean.rollV * dt;
   lean.pitch += lean.pitchV * dt;
   carVis.body.rotation.set(lean.pitch, 0, lean.roll);
+  // vehicle-specific animation (suspension arms, rider)
+  carVis.update?.({ dt, steer: car.steerAngle, accL: lean.accL, air: car.airTime > 0.15, throttle: car.input.throttle, brake: car.input.brake });
 }
 
 const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
@@ -386,4 +387,4 @@ addEventListener('resize', () => {
 });
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { audio, map, camera, get car() { return car; }, switchVehicle, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { audio, map, camera, get car() { return car; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

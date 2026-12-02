@@ -3,6 +3,9 @@
 // Gearbox presets. gears = engine rpm per (m/s) of road speed in each gear.
 export const GEARBOX_PRESETS = {
   rally: { idle: 950, limit: 7700, up: 7250, down: 3900, gears: [560, 392, 302, 246, 213, 186], reverse: 520, shiftTime: 0.16 },
+  retro: { idle: 1000, limit: 7600, up: 7200, down: 4000, gears: [520, 350, 262, 205, 168], reverse: 480, shiftTime: 0.18 },
+  quad: { idle: 1700, limit: 10500, up: 10000, down: 6200, gears: [1120, 760, 560, 430, 345], reverse: 950, shiftTime: 0.11 },
+  buggy: { idle: 900, limit: 7000, up: 6600, down: 3600, gears: [470, 300, 220, 175], reverse: 450, shiftTime: 0.15 },
   truck: { idle: 750, limit: 6400, up: 6000, down: 3000, gears: [330, 215, 162, 132], reverse: 300, shiftTime: 0.28 },
 };
 

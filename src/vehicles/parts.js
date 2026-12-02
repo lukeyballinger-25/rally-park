@@ -8,7 +8,8 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 
 // Loft a body shell. `section(z)` returns 10 half-section points [x, y] from the bottom centre
 // round to the top centre. `classify(band, z)` picks a material slot for each strip.
-export function loftGeometry(Z, section, classify, slots, capBack, capFront) {
+export function loftGeometry(Z, section, classify, slots, capBack, capFront, hard = false) {
+  if (hard) return loftHard(Z, section, classify, slots, capBack, capFront);
   const RING = 18;                       // 10 left points + 8 mirrored right points
   const pos = [];
   for (const z of Z) {
@@ -35,6 +36,48 @@ export function loftGeometry(Z, section, classify, slots, capBack, capFront) {
     pos.push(0, (s[0][1] + s[9][1]) / 2, Z[si]);
     for (let k = 0; k < RING; k++) {
       const a = si * RING + k, b = si * RING + ((k + 1) % RING);
+      if (flip) groups[slot].push(ci, b, a); else groups[slot].push(ci, a, b);
+    }
+  };
+  cap(0, true, capBack);
+  cap(Z.length - 1, false, capFront);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const index = [];
+  groups.forEach((list, slot) => { g.addGroup(index.length, list.length, slot); index.push(...list); });
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Same as loftGeometry, but every strip gets its own vertices, so the edges between strips
+// stay sharp — good for boxy 80s shapes with crisp creases.
+function loftHard(Z, section, classify, slots, capBack, capFront) {
+  const RING = 18;
+  const ring = Z.map((z) => {
+    const s = section(z);
+    return Array.from({ length: RING }, (_, k) => { const row = k <= 9 ? k : 18 - k; const [x, y] = s[row]; return [k <= 9 ? x : -x, y, z]; });
+  });
+  const pos = [];
+  const groups = Array.from({ length: slots }, () => []);
+  for (let k = 0; k < RING; k++) {
+    const k2 = (k + 1) % RING;
+    const band = k <= 8 ? k : k === 17 ? 0 : 17 - k;
+    const base = pos.length / 3;
+    for (let i = 0; i < Z.length; i++) pos.push(...ring[i][k], ...ring[i][k2]);
+    for (let i = 0; i < Z.length - 1; i++) {
+      const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
+      groups[classify(band, (Z[i] + Z[i + 1]) / 2)].push(a, b, c, b, d, c);
+    }
+  }
+  const cap = (i, flip, slot) => {
+    const base = pos.length / 3;
+    for (const p of ring[i]) pos.push(...p);
+    const s = section(Z[i]);
+    const ci = pos.length / 3;
+    pos.push(0, (s[0][1] + s[9][1]) / 2, Z[i]);
+    for (let k = 0; k < RING; k++) {
+      const a = base + k, b = base + ((k + 1) % RING);
       if (flip) groups[slot].push(ci, b, a); else groups[slot].push(ci, a, b);
     }
   };
@@ -172,9 +215,11 @@ export function makeWheelKit(o) {
 // Builds 4 wheels (FL, FR, RL, RR) on `root`. Each is { steer, spin }:
 // steer turns for steering, spin rolls; positions are set every frame from the physics.
 export function makeWheels(root, o) {
-  const kit = makeWheelKit(o);
+  const frontKit = makeWheelKit(o);
+  const rearKit = o.rear ? makeWheelKit({ ...o, ...o.rear }) : frontKit;   // optional different rear tyres
   const wheels = [];
-  for (const side of [1, -1, 1, -1]) {
+  for (const [n, side] of [1, -1, 1, -1].entries()) {
+    const kit = n >= 2 ? rearKit : frontKit;
     const steer = new THREE.Group(), spin = new THREE.Group();
     steer.add(spin);
     const flip = kit.build(side);
@@ -186,7 +231,7 @@ export function makeWheels(root, o) {
     root.add(steer);
     wheels.push({ steer, spin, side });
   }
-  wheels.kit = kit;
+  wheels.kit = frontKit;
   return wheels;
 }
 

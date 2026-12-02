@@ -64,14 +64,17 @@ export class CarPhysics {
     v.indexUpAxis = 1;
     v.setIndexForwardAxis = 2;
     const w = s.wheels;
+    const xr = w.xRear ?? w.x;
     this.wheelPos = [
       { x: w.x, y: w.y, z: w.zFront, front: true },   // front left
       { x: -w.x, y: w.y, z: w.zFront, front: true },  // front right
-      { x: w.x, y: w.y, z: w.zRear, front: false },   // rear left
-      { x: -w.x, y: w.y, z: w.zRear, front: false },  // rear right
+      { x: xr, y: w.y, z: w.zRear, front: false },    // rear left
+      { x: -xr, y: w.y, z: w.zRear, front: false },   // rear right
     ];
     this.wheelPos.forEach((p, i) => {
-      v.addWheel({ x: p.x, y: p.y, z: p.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, w.rest, w.radius);
+      const radius = !p.front && w.radiusRear ? w.radiusRear : w.radius;   // optional bigger rear tyres
+      const rest = !p.front && w.radiusRear ? w.rest - (w.radiusRear - w.radius) : w.rest;
+      v.addWheel({ x: p.x, y: p.y, z: p.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, radius);
       v.setWheelSuspensionStiffness(i, s.suspension.stiffness);
       v.setWheelSuspensionCompression(i, s.suspension.compression);
       v.setWheelSuspensionRelaxation(i, s.suspension.relaxation);
@@ -88,6 +91,7 @@ export class CarPhysics {
     this.airTime = 0;
     this.upsideDownTime = 0;
     this.drift = 0;        // 0..1, how "in a drift" the car is
+    this.boost = 0;        // turbo boost 0..1 (cars with turboLag)
     this.slip = 0;         // slide angle in radians
     this.prevSlip = 0;
   }
@@ -123,6 +127,14 @@ export class CarPhysics {
       else engine = -s.engine.force * 0.7 * inp.brake * Math.max(0, 1 - (-speed / s.engine.reverseSpeed) ** 2);
     }
     if (inp.throttle === 0 && inp.brake === 0) brake = 1.2;  // gentle rolling resistance
+    // turbo lag: power builds as the turbo spools up, and drops off fast when you lift
+    if (s.turboLag) {
+      const want = inp.throttle > 0 || inp.brake > 0 ? 1 : 0;
+      this.boost += (want - this.boost) * Math.min(1, dt / (want > this.boost ? s.turboLag : s.turboLag * 0.25));
+      engine *= 0.5 + 0.6 * this.boost;
+    }
+    // wheelie control: if the front lifts off while the rear is planted, cut power
+    if (this.wheelie) engine *= 0.3;
     // all-wheel drive splits power to 4 wheels; rear-wheel drive puts it all through the back
     const rwd = s.driven === 'rwd';
     for (let i = 0; i < 4; i++) {
@@ -142,6 +154,8 @@ export class CarPhysics {
     let contacts = 0;
     for (let i = 0; i < 4; i++) if (v.wheelIsInContact(i)) contacts++;
     this.grounded = contacts;
+    const frontUp = !v.wheelIsInContact(0) && !v.wheelIsInContact(1), rearDown = v.wheelIsInContact(2) || v.wheelIsInContact(3);
+    this.wheelie = frontUp && rearDown && fwd.y > 0.08;
     this.airTime = contacts === 0 ? this.airTime + dt : 0;
 
     const av = b.angvel();
