@@ -315,6 +315,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
   }
 
   // --- rocks
+  const rocks = [];
   {
     const geo = makeRock();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
@@ -332,6 +333,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
       q.setFromEuler(e.set(rng() * 0.4, rng() * 6.3, rng() * 0.4));
       m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.25, z), q, new THREE.Vector3(s * (1 + rng() * 0.6), s * (0.6 + rng() * 0.4), s));
       im.setMatrixAt(idx, m);
+      if (s > 0.7) rocks.push({ x, y: heightAt(x, z), z, r: s * 0.8 });
       col.setHSL(0.08, 0.05, 0.5 + rng() * 0.25);
       im.setColorAt(idx, col);
     });
@@ -371,6 +373,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
 
   // --- hay bales on the outside of track corners
   const bales = [];
+  let baleMesh = null;
   {
     const geo = new THREE.CylinderGeometry(0.7, 0.7, 1.3, 16);
     geo.rotateZ(Math.PI / 2);
@@ -393,11 +396,15 @@ export function buildGreenField({ quality = 'high' } = {}) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
     list.forEach(([x, z, yaw], idx) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI / 2 + (rng() - 0.5) * 0.3);
-      m.compose(new THREE.Vector3(x, heightAt(x, z) + 0.62, z), q, new THREE.Vector3(1, 1, 1));
+      const y = heightAt(x, z) + 0.68;
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
       im.setMatrixAt(idx, m);
-      bales.push({ x, z, yaw });
+      bales.push({ x, y, z, q: [q.x, q.y, q.z, q.w] });
     });
     im.castShadow = true; im.receiveShadow = true;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    baleMesh = im;
     group.add(im);
   }
 
@@ -456,14 +463,13 @@ export function buildGreenField({ quality = 'high' } = {}) {
   }
 
   // --- spawn + camera viewpoints
-  const spawnP = curve.getPointAt(1 / LAP);
-  const spawn = { x: spawnP.x, y: heightAt(spawnP.x, spawnP.z) + 1, z: spawnP.z, heading: Math.atan2(st.x, st.z) };
-
   const pointOnTrack = (s) => {
     const p = curve.getPointAt(((s % LAP) + LAP) % LAP / LAP);
     const t = curve.getTangentAt(((s % LAP) + LAP) % LAP / LAP);
     return { p, t };
   };
+  const sp0 = pointOnTrack(-16);  // start just behind the start banner
+  const spawn = { x: sp0.p.x, y: heightAt(sp0.p.x, sp0.p.z) + 1, z: sp0.p.z, heading: Math.atan2(sp0.t.x, sp0.t.z) };
   const big = pointOnTrack(TRACK_FEATURES[3].at * LAP + 20);
   const startView = pointOnTrack(-14);
   const viewpoints = [
@@ -475,7 +481,8 @@ export function buildGreenField({ quality = 'high' } = {}) {
 
   return {
     name: 'Green Field', group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints, ramps, trees, bales, lapLength: LAP,
+    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lapLength: LAP,
+    dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : dirt[k]; },
   };
 }
 

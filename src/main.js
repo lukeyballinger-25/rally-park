@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { buildGreenField } from './maps/greenField.js';
 import { FlyCamera } from './flyCam.js';
+import { ChaseCamera } from './chaseCam.js';
+import { createPhysics } from './physics.js';
+import { CarPhysics, RALLY_CAR } from './carPhysics.js';
+import { buildRallyCar } from './carVisual.js';
+import { Dust } from './dust.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
 const quality = params.get('q') || localStorage.getItem('rp-quality') || 'high';
 const Q = quality === 'low'
-  ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 60, antialias: false }
-  : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 90, antialias: true };
+  ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200 }
+  : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500 };
 
 const qBtn = document.getElementById('quality');
 qBtn.textContent = `Quality: ${quality === 'low' ? 'Low' : 'High'}`;
@@ -28,11 +33,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2000);
 
 // ---------------------------------------------------------------- sky + light
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(145));
-
 const sky = new Sky();
 sky.scale.setScalar(1800);
 const su = sky.material.uniforms;
@@ -42,12 +46,8 @@ su.mieCoefficient.value = 0.004;
 su.mieDirectionalG.value = 0.8;
 su.sunPosition.value.copy(sunDir);
 scene.add(sky);
-
-const FOG = new THREE.Color(0xaec6df);
-scene.fog = new THREE.Fog(FOG, 140, 620);
-
-const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b5236, 1.1);
-scene.add(hemi);
+scene.fog = new THREE.Fog(0xaec6df, 140, 620);
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5b5236, 1.1));
 
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
 sun.castShadow = true;
@@ -59,30 +59,144 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
 
-// ---------------------------------------------------------------- map
-const t0 = performance.now();
+// ---------------------------------------------------------------- world
 const map = buildGreenField({ quality });
 scene.add(map.group);
-console.log(`map built in ${(performance.now() - t0).toFixed(0)} ms`);
+const phys = await createPhysics(map);
+const { RAPIER, world } = phys;
 
-// ---------------------------------------------------------------- camera
+const car = new CarPhysics(RAPIER, world, map.spawn, RALLY_CAR);
+const carVis = buildRallyCar(RALLY_CAR);
+scene.add(carVis.root);
+const dust = new Dust(scene, Q.dust);
+
+// ---------------------------------------------------------------- cameras
+const chase = new ChaseCamera(camera, map.heightAt);
 const fly = new FlyCamera(camera, renderer.domElement, map.heightAt);
-const goView = (i) => {
-  const v = map.viewpoints[i];
-  fly.setView(new THREE.Vector3(...v.pos), new THREE.Vector3(...v.look));
-};
-goView(0);
-addEventListener('keydown', (e) => {
-  const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= map.viewpoints.length) goView(n - 1);
-});
+let flying = false;
 
-// keep the shadow box centred where the camera is looking, snapped to texels to stop shimmering
+// ---------------------------------------------------------------- input
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'KeyR') resetCar(false);
+  if (e.code === 'KeyC' && !flying) chase.cycle();
+  if (e.code === 'KeyH') document.querySelector('#hud .panel').classList.toggle('hidden');
+  if (e.code === 'KeyF') {
+    flying = !flying;
+    if (flying) fly.setView(camera.position.clone(), carPos.clone());
+    else { document.exitPointerLock?.(); chase.snap(); }
+  }
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+const down = (...codes) => codes.some((c) => keys.has(c));
+
+function readInput() {
+  if (window.__rpFrozen) return;
+  const inp = car.input;
+  if (flying) { Object.assign(inp, { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 }); return; }
+  const up = down('KeyW', 'ArrowUp') ? 1 : 0;
+  const dn = down('KeyS', 'ArrowDown') ? 1 : 0;
+  const left = down('KeyA', 'ArrowLeft') ? 1 : 0;
+  const right = down('KeyD', 'ArrowRight') ? 1 : 0;
+  inp.throttle = up;
+  inp.brake = dn;
+  inp.steer = left - right;
+  inp.handbrake = down('Space');
+  inp.pitch = up - dn;
+  inp.roll = left - right;
+}
+
+function resetCar(toSpawn) {
+  if (toSpawn) {
+    car.reset({ x: map.spawn.x, y: map.spawn.y + 0.5, z: map.spawn.z }, map.spawn.heading);
+  } else {
+    const p = car.body.translation();
+    car.reset({ x: p.x, y: map.heightAt(p.x, p.z) + 1.6, z: p.z }, car.yaw());
+  }
+  chase.snap();
+}
+
+// ---------------------------------------------------------------- per-frame helpers
+const carPos = new THREE.Vector3(), carQuat = new THREE.Quaternion();
+const prevPos = new THREE.Vector3(), prevQuat = new THREE.Quaternion();
+const curPos = new THREE.Vector3(), curQuat = new THREE.Quaternion();
+function capturePose(pos, quat) {
+  const t = car.body.translation(), r = car.body.rotation();
+  pos.set(t.x, t.y, t.z); quat.set(r.x, r.y, r.z, r.w);
+}
+capturePose(curPos, curQuat);
+
+function updateWheels() {
+  const v = car.vehicle;
+  for (let i = 0; i < 4; i++) {
+    const c = v.wheelChassisConnectionPointCs(i);
+    const len = v.wheelSuspensionLength(i) ?? RALLY_CAR.wheels.rest;
+    const w = carVis.wheels[i];
+    w.steer.position.set(c.x, c.y - len, c.z);
+    w.steer.rotation.y = v.wheelSteering(i) ?? 0;
+    w.spin.rotation.x = v.wheelRotation(i) ?? 0;
+  }
+}
+
+const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+function syncBales() {
+  phys.bales.forEach((b, i) => {
+    if (b.isSleeping()) return;
+    const t = b.translation(), r = b.rotation();
+    tmpM.compose(tmpV.set(t.x, t.y, t.z), tmpQ.set(r.x, r.y, r.z, r.w), one);
+    map.baleMesh.setMatrixAt(i, tmpM);
+    map.baleMesh.instanceMatrix.needsUpdate = true;
+  });
+}
+
+let wasAir = 0;
+const airEl = document.getElementById('air');
+let airHide = 0;
+function effects(dt) {
+  const v = car.vehicle;
+  const lv = car.body.linvel();
+  const speed = Math.hypot(lv.x, lv.z);
+  const slide = car.input.handbrake || Math.abs(car.speed) < speed * 0.85;
+  for (let i = 0; i < 4; i++) {
+    if (!v.wheelIsInContact(i)) continue;
+    const p = v.wheelContactPoint(i);
+    if (!p) continue;
+    const dirty = map.dirtAt(p.x, p.z);
+    const rate = (speed > 5 ? speed * 0.25 : 0) + (slide && speed > 3 ? 6 : 0) + (car.input.throttle && speed < 8 ? 3 : 0);
+    const n = rate * dt * (0.2 + dirty * 0.8) * (i >= 2 ? 1.6 : 0.6);
+    const count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let k = 0; k < count; k++) {
+      dust.emit(p.x + (Math.random() - 0.5) * 0.4, p.y + 0.15, p.z + (Math.random() - 0.5) * 0.4,
+        -lv.x * 0.15 + (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.2, -lv.z * 0.15 + (Math.random() - 0.5) * 2,
+        dirty > 0.3 ? 1.3 : 0.8, dirty > 0.3 ? 1.6 : 0.8);
+    }
+  }
+  // landing puff + air time callout
+  if (car.grounded > 0 && wasAir > 0.6) {
+    const p = car.body.translation();
+    for (let k = 0; k < 26; k++) {
+      const a = Math.random() * Math.PI * 2;
+      dust.emit(p.x + Math.cos(a) * 1.5, map.heightAt(p.x, p.z) + 0.2, p.z + Math.sin(a) * 1.8,
+        Math.cos(a) * 4 + lv.x * 0.2, 0.5 + Math.random(), Math.sin(a) * 4 + lv.z * 0.2, 1.8, 1.8);
+    }
+    airEl.textContent = `AIR ${wasAir.toFixed(1)}s`;
+    airEl.classList.add('show');
+    airHide = 1.6;
+  }
+  wasAir = car.airTime;
+  if (airHide > 0 && (airHide -= dt) <= 0) airEl.classList.remove('show');
+}
+
+// keep the shadow box centred just ahead of the camera, snapped to texels to stop shimmering
 const focus = new THREE.Vector3(), fwd = new THREE.Vector3();
 function updateSun() {
   camera.getWorldDirection(fwd);
   fwd.y = 0; fwd.normalize();
-  focus.copy(camera.position).addScaledVector(fwd, Q.shadowRange * 0.6);
+  focus.copy(camera.position).addScaledVector(fwd, Q.shadowRange * 0.5);
   const texel = (Q.shadowRange * 2) / Q.shadowMap;
   focus.x = Math.round(focus.x / texel) * texel;
   focus.z = Math.round(focus.z / texel) * texel;
@@ -92,15 +206,51 @@ function updateSun() {
 }
 
 // ---------------------------------------------------------------- loop
-const fpsEl = document.getElementById('fps');
-let frames = 0, fpsT = 0, last = performance.now();
+const STEP = 1 / 60;
+let acc = 0, last = performance.now();
+const fpsEl = document.getElementById('fps'), kmhEl = document.getElementById('kmh');
+let frames = 0, fpsT = 0;
+
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  fly.update(dt);
+
+  readInput();
+  acc += dt;
+  let steps = 0;
+  if (window.__rpPause) acc = 0;
+  while (acc >= STEP && steps < 5) {
+    prevPos.copy(curPos); prevQuat.copy(curQuat);
+    car.step(STEP);
+    world.step();
+    capturePose(curPos, curQuat);
+    acc -= STEP; steps++;
+  }
+  if (steps === 5) acc = 0;
+
+  // auto-recover: stuck upside down, fell off the world, or left the map
+  const p = car.body.translation();
+  if (car.upsideDownTime > 2) resetCar(false);
+  if (p.y < -30 || Math.abs(p.x) > 250 || Math.abs(p.z) > 250) resetCar(true);
+
+  // interpolate between physics steps for smooth motion
+  const a = acc / STEP;
+  carPos.lerpVectors(prevPos, curPos, a);
+  carQuat.slerpQuaternions(prevQuat, curQuat, a);
+  carVis.root.position.copy(carPos);
+  carVis.root.quaternion.copy(carQuat);
+  updateWheels();
+  syncBales();
+  effects(dt);
+  dust.update(dt, renderer.domElement.height / Q.pixelRatio);
+
+  const lv = car.body.linvel();
+  if (flying) fly.update(dt);
+  else chase.update(dt, carPos, carQuat, lv, car.speed);
   updateSun();
   renderer.render(scene, camera);
 
+  kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { fpsEl.textContent = `${Math.round(frames / fpsT)} fps`; frames = 0; fpsT = 0; }
   requestAnimationFrame(frame);
@@ -114,4 +264,4 @@ addEventListener('resize', () => {
 });
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { map, camera, renderer, goView }; // handy for debugging in the console
+window.__rp = { map, camera, car, keys, chase, fly, setFly: (v) => { flying = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

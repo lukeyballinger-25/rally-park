@@ -18,3 +18,10 @@ canvas { display: block; }
 #fps { background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 8px; font-variant-numeric: tabular-nums; }
 #quality { pointer-events: auto; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.3); padding: 6px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
 #quality:hover { background: rgba(0,0,0,.75); }
+
+#speedo { position: fixed; right: 24px; bottom: 20px; color: #fff; font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.5); text-align: right; pointer-events: none; }
+#speedo #kmh { font-size: 64px; font-variant-numeric: tabular-nums; line-height: 1; }
+#speedo small { display: block; font-size: 14px; opacity: .8; letter-spacing: 2px; }
+#air { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); color: #fff; font-weight: 800; font-size: 34px; letter-spacing: 3px; text-shadow: 0 3px 12px rgba(0,0,0,.5); opacity: 0; transition: opacity .3s; pointer-events: none; }
+#air.show { opacity: 1; }
+#hud .panel.hidden { display: none; }
