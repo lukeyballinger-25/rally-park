@@ -8,6 +8,7 @@ export const MAPS = [
   { id: 'green', name: 'Green Field', desc: '5 long lines: huge gaps, step-ups, hips and a mesa drop', available: true },
   { id: 'canyon', name: 'Canyon Jump', desc: '5 long lines: huge canyon gaps, a mesa launch and the riverbed', available: true },
   { id: 'snow', name: 'Snow Mountain', desc: '5 long lines: shelf drops, crevasses and huge gaps', available: true },
+  { id: 'freeway', name: 'Unfinished Freeway', desc: '5 raised lines over a city: missing spans, live traffic below', available: true },
 ];
 
 export function createUI(on) {

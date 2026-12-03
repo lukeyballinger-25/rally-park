@@ -159,6 +159,39 @@ export function concreteTexture(size = 512) {
   return toTexture(c);
 }
 
+// road asphalt: dark, speckled aggregate, the odd patch and crack
+export function asphaltTexture(size = 512) {
+  const P = 6;
+  const c = paint(size, (u, v) => {
+    const n = fbm(u * P * 5, v * P * 5, 2, 81, P * 5) * 0.5 + 0.5;
+    const m = fbm(u * 2, v * 2, 3, 82, 2) * 0.5 + 0.5;
+    const g = 58 + n * 22 + (m - 0.5) * 26;
+    return [g, g * 1.0, g * 1.03];
+  });
+  const ctx = c.getContext('2d');
+  const rng = makeRng(23);
+  for (let i = 0; i < 9000; i++) {
+    const x = rng() * size, y = rng() * size, g = rng() < 0.5 ? 30 + rng() * 30 : 110 + rng() * 70;
+    ctx.fillStyle = `rgba(${g},${g},${g},${0.3 + rng() * 0.4})`;
+    wrapDraw(size, x, y, (px, py) => ctx.fillRect(px, py, 1 + rng(), 1 + rng()));
+  }
+  // patches (darker, newer asphalt) and hairline cracks
+  for (let i = 0; i < 4; i++) {
+    const x = rng() * size, y = rng() * size, w = 30 + rng() * 70, h = 20 + rng() * 50;
+    ctx.fillStyle = `rgba(20,20,22,${0.18 + rng() * 0.12})`;
+    wrapDraw(size, x, y, (px, py) => ctx.fillRect(px, py, w, h));
+  }
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 14; i++) {
+    let x = rng() * size, y = rng() * size;
+    ctx.strokeStyle = `rgba(18,18,18,${0.35 + rng() * 0.3})`;
+    const pts = [[x, y]];
+    for (let k = 0; k < 8; k++) { x += (rng() - 0.5) * 30; y += (rng() - 0.5) * 30; pts.push([x, y]); }
+    wrapDraw(size, 0, 0, (ox, oy) => { ctx.beginPath(); pts.forEach(([a, b], k) => (k ? ctx.lineTo(a + ox, b + oy) : ctx.moveTo(a + ox, b + oy))); ctx.stroke(); });
+  }
+  return toTexture(c);
+}
+
 export function woodTexture(size = 512) {
   const c = canvas(size);
   const ctx = c.getContext('2d');

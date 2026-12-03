@@ -27,6 +27,13 @@ export async function createPhysics(map) {
     world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setFriction(0.9), body);
   }
 
+  // solid boxes (freeway barriers, pillars, buildings): turned by yaw, then tilted by pitch
+  for (const b of map.boxes || []) {
+    const cy = Math.cos(b.yaw / 2), sy = Math.sin(b.yaw / 2), cp = Math.cos(-b.pitch / 2), sp = Math.sin(-b.pitch / 2);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)
+      .setRotation({ w: cy * cp, x: cy * sp, y: sy * cp, z: -sy * sp }).setFriction(0.5));
+  }
+
   // trees and big rocks are solid
   for (const t of map.trees) {
     world.createCollider(RAPIER.ColliderDesc.cylinder(3, t.r)

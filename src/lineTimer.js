@@ -71,7 +71,7 @@ export class LineTimer {
         if (r.next + 1 < C.length || r.missed + C.length - r.next > 1) return this.cancel('Missed part of the line');
         const time = (r.t - dt * (1 - f)) * 1000, splits = r.splits;
         // on a lap the next lap starts straight away
-        this.run = r.line.info.closed ? { line: r.line, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [] } : null;
+        this.run = r.line.info.closed ? { line: r.line, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [], near: Math.round(r.line.info.gateS / 4) } : null;
         return { type: 'finish', line: r.line.info, time, splits };
       }
       // wandered off?
@@ -79,6 +79,14 @@ export class LineTimer {
       const b = r.next < r.line.checks.length ? r.line.checks[r.next] : [r.line.finish.x, 0, r.line.finish.z];
       if (segDist(p, a, b) > OFF_LINE) { r.off += dt; if (r.off > OFF_TIME) return this.cancel('Left the line'); }
       else r.off = 0;
+      // raised lines (freeway decks): dropping well below the deck ends the run
+      if (r.line.info.deck && pos.y !== undefined) {
+        const P = r.line.info.path; let bi = 0, bd = Infinity;
+        for (let k = Math.max(0, r.near - 12); k < Math.min(P.length, r.near + 13); k++) { const d = (P[k][0] - p.x) ** 2 + (P[k][2] - p.z) ** 2; if (d < bd) { bd = d; bi = k; } }
+        r.near = bi;
+        if (pos.y < P[bi][1] - 7) { r.low = (r.low || 0) + dt; if (r.low > 0.5) return this.cancel('Fell off the freeway'); }
+        else r.low = 0;
+      }
       if (r.t > 600) return this.cancel('Too slow');
     }
 
@@ -88,7 +96,7 @@ export class LineTimer {
       if (this.run && L.info.closed) continue;            // a lap is finished at its start, not restarted
       const f = this.crossed(L.start, prev, p);
       if (f === null) continue;
-      this.run = { line: L, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [] };
+      this.run = { line: L, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [], near: Math.round(L.info.gateS / 4) };
       ev = { type: 'start', line: L.info };
       break;
     }

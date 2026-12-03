@@ -24,4 +24,11 @@ export const MEDALS = {
     'Avalanche': { medals: [33000, 37000, 43000], min: 22000, cars: ["retro", "muscle", "drift", "trophy"] },
     'Big Mountain': { medals: [44500, 49000, 58000], min: 29000, cars: ["muscle"] },
   },
+  freeway: {
+    'Express Lane': { medals: [56000, 62000, 73000], min: 37000, cars: ["retro", "trophy", "drift", "muscle", "rally", "buggy", "monster", "quad"] },
+    'Missing Span': { medals: [55000, 61000, 72000], min: 37000, cars: ["retro", "trophy", "muscle", "drift", "rally", "buggy"] },
+    'Overpass': { medals: [55000, 61000, 72000], min: 36000, cars: ["retro", "muscle", "drift", "trophy", "rally"] },
+    'Flyover': { medals: [55000, 61000, 72000], min: 36000, cars: ["retro", "muscle", "drift", "trophy"] },
+    'Dead End': { medals: [54500, 60000, 71000], min: 36000, cars: ["retro", "muscle"] },
+  },
 };

@@ -17,6 +17,7 @@ import { LineTimer, fmtTime } from './lineTimer.js';
 import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { Race } from './race.js';
+import { Traffic } from './traffic.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -90,6 +91,9 @@ let wxText = '';
 const map = MAP_DEFS[MAP_ID].build({ quality });
 scene.add(map.group);
 const phys = await createPhysics(map);
+// the ground under a point: on the freeway that's the highest deck at or below height y, else the terrain
+const carPos = new THREE.Vector3();
+const groundAt = map.surfaceAt ? (x, z, y = Infinity) => map.surfaceAt(x, z, y) : (x, z) => map.heightAt(x, z);
 const { RAPIER, world } = phys;
 
 const dust = new Dust(scene, Q.dust, { color: ENV.dust });
@@ -98,6 +102,9 @@ const audio = new CarAudio();
 let hornWas = false;
 const mp = new Multiplayer({ scene, RAPIER, world, vehicles: VEHICLES, envMap, camera, params });
 mp.audio = audio;
+// live traffic (freeway map): runs off the server clock so everyone sees the same cars
+const traffic = map.lanes?.length ? new Traffic({ scene, RAPIER, world, lanes: map.lanes, vehicles: VEHICLES, envMap, now: () => mp.t?.now?.() ?? Date.now(), heightAt: map.heightAt, quality }) : null;
+if (params.has("debug")) window.__rpTraffic = traffic;
 
 // ---------------------------------------------------------------- line times + live leaderboards
 // medal times + the cars that can clear each line's gaps
@@ -157,6 +164,11 @@ function timerFrame(dt) {
   if (ev?.type === 'start') { boardLine = ev.line; boardDirty = true; runMsgUntil = 0; ghostStart(ev.line); }
   if (ev?.type === 'cancel') ghostStop();
   if (ev?.type === 'cancel') runMsg(`<div class="r-name">${esc(ev.line.name)}</div><div class="r-sub">Run cancelled · ${ev.reason}</div>`, 2.5);
+  // fell off a freeway deck: straight back to the start of the line
+  if (ev?.type === 'cancel' && ev.reason.startsWith('Fell')) {
+    const li = map.lines.findIndex((l) => l.key === ev.line.key);
+    setTimeout(() => { if (state === 'playing' && !timer.running && !race.riding) { rideIdx = li; restartLine(); } }, 1400);
+  }
   if (ev?.type === 'finish') {
     const line = ev.line, prev = myBest(line.key), t = ev.time;
     const gap = (ms) => ms < 60000 ? (ms / 1000).toFixed(2) : fmtTime(ms);
@@ -216,7 +228,7 @@ const race = new Race(mp, {
     const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
     const x = s.x + fz * lat - fx * back, z = s.z - fx * lat - fz * back;
     if (rideIdx !== map.lines.indexOf(line)) { rideIdx = map.lines.indexOf(line); ridden = true; }
-    car.reset({ x, y: map.heightAt(x, z) + rideHeight(spec) + 0.3, z }, s.heading);
+    car.reset({ x, y: groundAt(x, z) + rideHeight(spec) + 0.3, z }, s.heading);
     capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
     timer.cancel(); timer.jump();
     chase.snap();
@@ -314,13 +326,14 @@ const contactShadow = (() => {
 })();
 const _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _f = new THREE.Vector3();
 function updateContactShadow() {
-  const w = spec.wheels, x = carPos.x, z = carPos.z, h = map.heightAt(x, z);
+  const w = spec.wheels, x = carPos.x, z = carPos.z, cy = carPos.y + 0.5, h = groundAt(x, z, cy);
   const clear = carPos.y - h - (w.rest + w.radius);              // how high the car is above where it'd sit
   const o = Math.max(0, Math.min(1, 1 - clear / 3.5));
   contactShadow.visible = o > 0.02;
   if (!contactShadow.visible) return;
   contactShadow.material.opacity = 0.5 * o;
-  _n.set(map.heightAt(x - 1, z) - map.heightAt(x + 1, z), 2, map.heightAt(x, z - 1) - map.heightAt(x, z + 1)).normalize();
+  _n.set(groundAt(x - 1, z, cy) - groundAt(x + 1, z, cy), 2, groundAt(x, z - 1, cy) - groundAt(x, z + 1, cy)).normalize();
+  if (_n.y < 0.7) _n.set(0, 1, 0);                                // straddling a deck edge
   _f.set(0, 0, 1).applyQuaternion(carQuat);
   _q1.setFromUnitVectors(_up, _n);
   _q2.setFromAxisAngle(_up, Math.atan2(_f.x, _f.z));
@@ -340,7 +353,7 @@ function spawnVehicle(idx, pos, yaw) {
   vehicleIdx = idx;
   spec = def.spec;
   timer.cancel(); timer.jump();
-  car = new CarPhysics(RAPIER, world, { x: pos.x, y: map.heightAt(pos.x, pos.z) + rideHeight(spec), z: pos.z, heading: yaw }, spec);
+  car = new CarPhysics(RAPIER, world, { x: pos.x, y: groundAt(pos.x, pos.z, pos.y ?? Infinity) + rideHeight(spec), z: pos.z, heading: yaw }, spec);
   carVis = def.build(spec, undefined, envMap);
   scene.add(carVis.root);
   audio.setVehicle(def.sound, def.id);
@@ -357,9 +370,11 @@ function switchVehicle() {
 const startAudio = () => audio.start().then(() => audio.setActive(state === 'playing')).catch((e) => console.warn('audio failed', e));
 
 // ---------------------------------------------------------------- cameras
-const chase = new ChaseCamera(camera, map.heightAt);
+// cameras keep above whatever the car is on (a deck, or the street under it)
+const camGround = (x, z) => groundAt(x, z, carPos.y + 2);
+const chase = new ChaseCamera(camera, camGround);
 const fly = new FlyCamera(camera, renderer.domElement, map.heightAt);
-const cine = new CinematicCamera(camera, map.heightAt, map.trees);
+const cine = new CinematicCamera(camera, camGround, map.trees);
 let flying = false;
 // C cycles: chase → roof → cinematic
 const CAM_NAMES = ['Chase cam', 'Roof cam', 'Cinematic'];
@@ -441,10 +456,10 @@ function readInput() {
 function resetCar(toSpawn) {
   if (toSpawn) {
     timer.cancel(); timer.jump();
-    car.reset({ x: map.spawn.x, y: map.heightAt(map.spawn.x, map.spawn.z) + rideHeight(spec) + 0.2, z: map.spawn.z }, map.spawn.heading);
+    car.reset({ x: map.spawn.x, y: groundAt(map.spawn.x, map.spawn.z) + rideHeight(spec) + 0.2, z: map.spawn.z }, map.spawn.heading);
   } else {
     const p = car.body.translation();
-    car.reset({ x: p.x, y: map.heightAt(p.x, p.z) + rideHeight(spec) + 0.3, z: p.z }, car.yaw());
+    car.reset({ x: p.x, y: groundAt(p.x, p.z, p.y + 1) + rideHeight(spec) + 0.3, z: p.z }, car.yaw());
   }
   chase.snap();
 }
@@ -455,13 +470,13 @@ function restartLine() {
   const s = map.lines[i < 0 ? rideIdx : i].start;
   if (timer.running) runMsg(`<div class="r-name">${esc(timer.line.name)}</div><div class="r-sub">Restarted</div>`, 1.2);
   timer.cancel(); timer.jump();
-  car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
+  car.reset({ x: s.x, y: groundAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
   chase.snap();
 }
 
 // ---------------------------------------------------------------- per-frame helpers
-const carPos = new THREE.Vector3(), carQuat = new THREE.Quaternion();
+const carQuat = new THREE.Quaternion();
 const prevPos = new THREE.Vector3(), prevQuat = new THREE.Quaternion();
 const curPos = new THREE.Vector3(), curQuat = new THREE.Quaternion();
 function capturePose(pos, quat) {
@@ -573,7 +588,7 @@ function effects(dt) {
     const p = car.body.translation();
     for (let k = 0; k < (map.cleanAt?.(p.x, p.z) ? 0 : 26); k++) {
       const a = Math.random() * Math.PI * 2;
-      dust.emit(p.x + Math.cos(a) * 1.5, map.heightAt(p.x, p.z) + 0.2, p.z + Math.sin(a) * 1.8,
+      dust.emit(p.x + Math.cos(a) * 1.5, groundAt(p.x, p.z, p.y) + 0.2, p.z + Math.sin(a) * 1.8,
         Math.cos(a) * 4 + lv.x * 0.2, 0.5 + Math.random(), Math.sin(a) * 4 + lv.z * 0.2, 1.8, 1.8);
     }
     airEl.textContent = (airTricks.length ? trickText() + ' · ' : '') + `AIR ${wasAir.toFixed(1)}s`;
@@ -685,7 +700,7 @@ function tutorialFrame(dt, p) {
   }
   if (state !== 'playing' || flying || race.riding || localStorage.getItem('rp-flip-tut')) return;
   // only for a proper bit of air: well off the ground and still going up (time to do a flip)
-  if (car.airTime > 0.2 && p.y - map.heightAt(p.x, p.z) > 3.5 && car.body.linvel().y > 1.5) {
+  if (car.airTime > 0.2 && p.y - groundAt(p.x, p.z, p.y) > 3.5 && car.body.linvel().y > 1.5) {
     localStorage.setItem('rp-flip-tut', '1');
     tut = { t: 0, ending: false };
     tutEl.classList.add('show');
@@ -717,6 +732,7 @@ function frame(now) {
     car.step(STEP);
     if (race.frozen) { const v = car.body.linvel(); car.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true); }   // parked on the grid
     mp.stepPhysics(STEP, car.body.translation());
+    traffic?.step(STEP, car);
     world.step();
     detectImpacts(pv, wasGrounded, airBefore);
     capturePose(curPos, curQuat);
@@ -783,6 +799,8 @@ function frame(now) {
   if (wt !== wxText) { wxText = wt; wxEl.textContent = wt; }
   updateSun();
   map.update(camera.position);
+  map.setNight?.(weather.night);
+  traffic?.render(camera.position);
   sky.position.copy(camera.position);       // the sky box travels with you (out near the map edge you used to leave it: black sky)
   renderer.render(scene, camera);
 
@@ -881,7 +899,7 @@ function lineRide() {
   race.leave();
   rideIdx = lineIdx; ridden = true;
   const s = map.lines[lineIdx].start;
-  car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
+  car.reset({ x: s.x, y: groundAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
   timer.cancel(); timer.jump();
   setState('playing');
@@ -897,14 +915,14 @@ function lineCamera(dt) {
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
   // behind, to one side and above the point, looking ahead along the line
   lcWantP.set(px - dx * 38 + dz * 16, Math.max(py, ah[1]) + 15, pz - dz * 38 - dx * 16);
-  lcWantP.y = Math.max(lcWantP.y, map.heightAt(lcWantP.x, lcWantP.z) + 10);
+  lcWantP.y = Math.max(lcWantP.y, groundAt(lcWantP.x, lcWantP.z) + 10);
   lcWantL.set(look[0], look[1] + 1, look[2]);
   // fly over to it: rise up while far away so the move between lines reads as a swoop
   const far = lcPos.distanceTo(lcWantP);
   lcWantP.y += Math.min(140, far * 0.35);
   const k = 1 - Math.exp(-dt * 2.2);
   lcPos.lerp(lcWantP, k); lcLook.lerp(lcWantL, k);
-  lcPos.y = Math.max(lcPos.y, map.heightAt(lcPos.x, lcPos.z) + 8);
+  lcPos.y = Math.max(lcPos.y, groundAt(lcPos.x, lcPos.z) + 8);
   camera.position.copy(lcPos);
   camera.lookAt(lcLook);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
