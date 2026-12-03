@@ -5,6 +5,7 @@ export const GEARBOX_PRESETS = {
   rally: { idle: 950, limit: 7700, up: 7250, down: 3900, gears: [560, 392, 302, 246, 213, 186], reverse: 520, shiftTime: 0.16 },
   retro: { idle: 1000, limit: 7600, up: 7200, down: 4000, gears: [520, 350, 262, 205, 168], reverse: 480, shiftTime: 0.18 },
   quad: { idle: 1700, limit: 10500, up: 10000, down: 6200, gears: [1120, 760, 560, 430, 345], reverse: 950, shiftTime: 0.11 },
+  bike: { idle: 1900, limit: 12500, up: 11800, down: 7600, gears: [1260, 860, 650, 510, 420], reverse: 1000, shiftTime: 0.08 },
   buggy: { idle: 900, limit: 7000, up: 6600, down: 3600, gears: [470, 300, 220, 175], reverse: 450, shiftTime: 0.15 },
   monster: { idle: 900, limit: 6800, up: 6400, down: 3300, gears: [320, 180], reverse: 320, shiftTime: 0.32 },
   drift: { idle: 900, limit: 7600, up: 7200, down: 4200, gears: [540, 380, 290, 230, 192, 164], reverse: 500, shiftTime: 0.15 },

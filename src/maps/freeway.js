@@ -266,7 +266,8 @@ export function buildFreeway({ quality = 'high' } = {}) {
     setNight: (n) => { night.value = n; },
     menuOrbit: { radius: 560, height: 190, target: [-150, 20, 170] },
     thumbView: { pos: [-830, 42, 340], look: [-680, 8, 190] },
-    dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : (road[k] > 0.5 || pave[k] > 0.5 ? 0.15 : 0.6); },
+    // up on a deck it's clean concrete, whatever's down below
+    dirtAt: (x, z, y) => { if (y !== undefined && y > heightAt(x, z) + 1.5) return 0.08; const k = gridIndex(x, z); return k < 0 ? 0 : (road[k] > 0.5 || pave[k] > 0.5 ? 0.15 : 0.6); },
   };
 }
 

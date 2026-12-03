@@ -15,7 +15,8 @@ import { restWheels } from './ui/garage.js';
 const SPACING = 75;           // metres between cars in a lane (low quality: wider)
 const SOLID = 10;             // how many of the nearest cars are solid
 const SOLID_RANGE = 90;       // ... and only within this distance
-const DRAW_RANGE = 480;       // further than this they aren't drawn
+const DRAW_RANGE = 950;       // further than this they aren't drawn (it's all fog out there)
+const LITE_RANGE = 320;       // beyond this a car is just a coloured box (a few pixels anyway)
 const FULL = 5;               // the nearest few get the full-detail model (the rest a light version)
 const FULL_RANGE = 90;
 const WAVE = 38;              // seconds per stop-and-go wave
@@ -55,6 +56,11 @@ export class Traffic {
       m.full = m.parts.map(({ geo, mat }) => inst(geo, mat, FULL));
       m.lite = inst(m.liteGeo, liteMat, m.count);
     }
+    // far away: one box per car, all in one mesh
+    this.far = inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5 }), this.cars.length);
+    this.far.castShadow = false;
+    this.far.setColorAt(0, new THREE.Color(1, 1, 1));     // (makes the per-car colour buffer up front)
+    this._v = new THREE.Vector3();
     scene.add(this.group);
     // a pool of physics bodies for the cars nearest you
     this.pool = [];
@@ -160,6 +166,7 @@ export class Traffic {
     this.place(this.clock());
     const m = this._m;
     for (const mod of this.models) { mod.nFull = 0; mod.nLite = 0; }
+    let nFar = 0;
     const near = [];
     for (const c of this.cars) {
       if (c.knock && c.body) { const p = c.body.translation(); c.pos.set(p.x, p.y, p.z); }
@@ -176,8 +183,15 @@ export class Traffic {
       else this._q.setFromAxisAngle(this._up, c.yaw);
       m.compose(c.pos, this._q, this._s);
       if (c.full) { for (const im of mod.full) im.setMatrixAt(mod.nFull, m); mod.nFull++; }
-      else mod.lite.setMatrixAt(mod.nLite++, m);
+      else if (c.d2 < LITE_RANGE * LITE_RANGE) mod.lite.setMatrixAt(mod.nLite++, m);
+      else {
+        this._v.copy(mod.boxCentre).applyQuaternion(this._q).add(c.pos);
+        this.far.setMatrixAt(nFar, m.compose(this._v, this._q, mod.boxSize));
+        this.far.setColorAt(nFar++, mod.boxColor);
+      }
     }
+    this.far.count = nFar; this.far.visible = nFar > 0; this.far.instanceMatrix.needsUpdate = true;
+    if (this.far.instanceColor) this.far.instanceColor.needsUpdate = true;
     for (const mod of this.models) {
       for (const im of mod.full) { im.count = mod.nFull; im.visible = mod.nFull > 0; im.instanceMatrix.needsUpdate = true; }
       mod.lite.count = mod.nLite; mod.lite.visible = mod.nLite > 0; mod.lite.instanceMatrix.needsUpdate = true;
@@ -225,7 +239,7 @@ function modelOf(def, envMap) {
     lg.setAttribute('color', new THREE.BufferAttribute(ca, 3));
     lite.push(lg);
   });
-  for (const wh of vis.wheels || []) {
+  for (const wh of vis.liteWheels === false ? [] : vis.wheels || []) {
     const p = new THREE.Vector3();
     wh.steer.getWorldPosition(p);
     const r = Math.abs(wh.steer.position.z - w.zFront) < 0.01 ? w.radius : (w.radiusRear ?? w.radius);
@@ -237,8 +251,14 @@ function modelOf(def, envMap) {
   const parts = [...groups.values()].map(({ mat, geos }) => ({ mat, geo: mergeGeometries(geos) })).filter((p) => p.geo);
   const box = new THREE.Box3().setFromObject(vis.root);
   const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  // far-away stand-in: a box the size of the car, in its main paint colour (the biggest bright part)
+  let boxColor = new THREE.Color(0x777777), most = 0;
+  for (const { mat, geo } of parts) {
+    const n = geo.attributes.position.count, c = mat.color;
+    if (c && !mat.map && !mat.transparent && c.r + c.g + c.b > 0.45 && n > most) { most = n; boxColor = c.clone(); }
+  }
   // body origin height above the road with the wheels at rest
   const lift = w.rest - sag + w.radius;
   const half = { x: Math.max(0.5, size.x / 2 - 0.05), y: Math.max(0.4, size.y / 2 - 0.05), z: Math.max(0.8, size.z / 2 - 0.05) };
-  return { parts, liteGeo: mergeGeometries(lite), lift, half, centreY: centre.y, density: 900 / (8 * half.x * half.y * half.z), count: 0 };
+  return { parts, liteGeo: mergeGeometries(lite), lift, half, centreY: centre.y, boxSize: size.clone().multiply(new THREE.Vector3(0.9, 0.75, 0.95)), boxCentre: centre.clone(), boxColor, density: 900 / (8 * half.x * half.y * half.z), count: 0 };
 }

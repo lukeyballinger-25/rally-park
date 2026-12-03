@@ -215,6 +215,11 @@ export class CarPhysics {
       const roll = left.y;                       // >0 means left side up
       const torque = scale(fwd, -roll * s.antiRoll);
       b.applyTorqueImpulse(scale(torque, dt), true);
+      // bikes: the rider keeps it upright (the lean into corners is only drawn), so damp any rocking too
+      if (s.bike) {
+        const rollRate = av.x * fwd.x + av.y * fwd.y + av.z * fwd.z;
+        b.applyTorqueImpulse(scale(fwd, -rollRate * s.bike.rollDamp * dt), true);
+      }
       // speed-based downforce keeps it planted
       const df = s.downforce * speed * speed;
       b.applyImpulse(scale(up, -df * dt), true);
@@ -295,7 +300,7 @@ export class CarPhysics {
       F.t += dt;
       const k = Math.min(1, F.t / F.T), e = k * k * (3 - 2 * k), rate = (6 * k * (1 - k)) / F.T;
       const h = F.dir * Math.PI * e;                                  // half the angle so far
-      b.setRotation(qmul(F.q0, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }), true);
+      b.setRotation(qmul(F.q0, { x: F.local.x * Math.sin(h), y: 0, z: F.local.z * Math.sin(h), w: Math.cos(h) }), true);
       const w = F.dir * Math.PI * 2 * rate;
       b.setAngvel({ x: F.axis.x * w + F.w0.x, y: F.axis.y * w + F.w0.y, z: F.axis.z * w + F.w0.z }, true);
       if (k >= 1) { b.setRotation(F.q0, true); b.setAngvel(F.w0, true); this.trick = { name: F.name, ok: true, air: true }; this.flip = null; }
@@ -316,15 +321,20 @@ export class CarPhysics {
     if (up.y < 0.3 && aspeed < 3) this.upsideDownTime += dt; else this.upsideDownTime = 0;
   }
 
-  // tricks: dir +1 front flip, -1 backflip. Only in the air, one at a time.
-  startFlip(dir) {
+  // tricks, only in the air and one at a time:
+  //   kind 'flip': dir +1 front flip, -1 backflip (about the car's side axis)
+  //   kind 'roll': dir +1 barrel roll to the right, -1 to the left (about the car's length)
+  startFlip(dir, kind = 'flip') {
     if (this.flip || this.grounded > 0 || this.airTime < 0.1) return false;
     const b = this.body, q0 = b.rotation(), av = b.angvel();
-    const axis = rotate(q0, { x: 1, y: 0, z: 0 });
+    const roll = kind === 'roll';
+    const local = roll ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+    const axis = rotate(q0, local);
     // keep any yaw spin the car already has, drop the tumble: the flip does the rotating
     const along = av.x * axis.x + av.y * axis.y + av.z * axis.z;
     const w0 = { x: (av.x - axis.x * along) * 0.3, y: (av.y - axis.y * along) * 0.3, z: (av.z - axis.z * along) * 0.3 };
-    this.flip = { dir, t: 0, T: FLIP_TIME, q0: { x: q0.x, y: q0.y, z: q0.z, w: q0.w }, axis, w0, name: dir > 0 ? 'Front flip' : 'Backflip' };
+    const name = roll ? 'Barrel roll' : dir > 0 ? 'Front flip' : 'Backflip';
+    this.flip = { dir, t: 0, T: roll ? ROLL_TIME : FLIP_TIME, q0: { x: q0.x, y: q0.y, z: q0.z, w: q0.w }, local, axis, w0, name };
     return true;
   }
 
@@ -351,6 +361,7 @@ export class CarPhysics {
 
 // ---------------------------------------------------------------- small vector helpers
 export const FLIP_TIME = 1.0;     // seconds for a full flip
+export const ROLL_TIME = 0.85;    // seconds for a barrel roll (rolling round the long axis is quicker)
 function qmul(a, b) {
   return {
     w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,

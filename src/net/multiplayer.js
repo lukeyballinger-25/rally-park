@@ -208,7 +208,7 @@ export class Multiplayer {
         wl.steer.rotation.y = i < 2 ? T.steer : 0;
         wl.spin.rotation.x = p.spin * (p.radius[0] / p.radius[i]);
       }
-      v.update?.({ dt, steer: T.steer, accL: 0, air: T.air, throttle: 0.5, brake: 0 });
+      v.update?.({ dt, steer: T.steer, accL: 0, speed: fwd, air: T.air, throttle: 0.5, brake: 0 });
       // nametag
       _v.copy(p.pos); _v.y += p.tagH;
       const d = _v.distanceTo(cam.position);

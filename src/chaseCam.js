@@ -152,8 +152,10 @@ function roofMode(box, len, midZ, model, pov) {
   let noseY = -Infinity;
   for (const [z, y] of top) if (z > box.max.z - len * 0.15 && isFinite(y)) noseY = Math.max(noseY, y);
   if (!isFinite(noseY)) noseY = box.min.y + h * 0.45;
-  // vehicles with a rider (quad): sit just over the rider's right shoulder instead
-  const cx = pov ? 0.55 : 0, cy = pov ? roofH + 0.45 : roofH + 0.42, cz = pov ? roofZ - 0.9 : roofZ - 0.15;
+  // vehicles with a rider (quad, bike): sit just over the rider's right shoulder instead
+  // (pov can say how far: { x, up, back })
+  const P = pov ? { x: 0.55, up: 0.45, back: 0.9, ...(typeof pov === 'object' ? pov : {}) } : null;
+  const cx = P ? P.x : 0, cy = P ? roofH + P.up : roofH + 0.42, cz = P ? roofZ - P.back : roofZ - 0.15;
   const nose = Math.atan2(cy - noseY, box.max.z - cz);               // how far below level the nose is
   const pitch = THREE.MathUtils.clamp(nose - Math.atan(0.55 * Math.tan(THREE.MathUtils.degToRad(35))), 0.1, 0.42);
   return { roof: [cx, cy, cz], look: [cx * 0.5, cy - Math.sin(pitch) * 10, cz + Math.cos(pitch) * 10] };

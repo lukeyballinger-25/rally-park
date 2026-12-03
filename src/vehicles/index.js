@@ -15,6 +15,8 @@ import { DRIFT_COUPE } from './driftSpec.js';
 import { buildDriftCoupe } from './driftCoupe.js';
 import { MUSCLE } from './muscleSpec.js';
 import { buildMuscleCar } from './muscleCar.js';
+import { DIRT_BIKE } from './dirtBikeSpec.js';
+import { buildDirtBike } from './dirtBike.js';
 
 export const VEHICLES = [
   { id: 'rally', name: 'Rally Hatch', spec: RALLY_CAR, build: buildRallyCar, sound: { engine: 'rally4', gearbox: 'rally', volume: 0.85 },
@@ -27,6 +29,8 @@ export const VEHICLES = [
     desc: 'Big V8, big slides. Fastest in a straight line.', zeroTo100: 5.7, stats: { 'Speed': 10, 'Acceleration': 7, 'Handling': 4, 'Drifting': 7, 'Air control': 4 } },
   { id: 'quad', name: 'Quad Bike', spec: QUAD, build: buildQuad, sound: { engine: 'single', gearbox: 'quad', volume: 0.85 },
     desc: 'Tiny and light. Flicks around and flies far.', zeroTo100: 7.1, stats: { 'Speed': 4, 'Acceleration': 6, 'Handling': 9, 'Drifting': 6, 'Air control': 9 } },
+  { id: 'bike', name: 'Dirt Bike', spec: DIRT_BIKE, build: buildDirtBike, sound: { engine: 'mx', gearbox: 'bike', volume: 0.85 },
+    desc: 'Lightest thing here. Leans into turns, rips in the air.', zeroTo100: 5.0, stats: { 'Speed': 8, 'Acceleration': 8, 'Handling': 8, 'Drifting': 6, 'Air control': 10 } },
   { id: 'buggy', name: 'Dune Buggy', spec: BUGGY, build: buildBuggy, sound: { engine: 'boxer4', gearbox: 'buggy', volume: 0.9 },
     desc: 'Bouncy tube-frame buggy. Loves the jump park.', zeroTo100: 5.4, stats: { 'Speed': 6, 'Acceleration': 7, 'Handling': 7, 'Drifting': 7, 'Air control': 8 } },
   { id: 'trophy', name: 'Trophy Truck', spec: TROPHY_TRUCK, build: buildTrophyTruck, sound: { engine: 'v8', gearbox: 'truck', volume: 1.05 },

@@ -415,12 +415,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !race.backToGrid()) restartLine();
   if (e.code === 'KeyJ') race.join();
   if (e.code === 'KeyG') toggleGhost();
-  // tricks: double-tap W for a front flip, double-tap S for a backflip (in the air)
-  const flipDir = e.code === 'KeyW' || e.code === 'ArrowUp' ? 1 : e.code === 'KeyS' || e.code === 'ArrowDown' ? -1 : 0;
-  if (flipDir && !flying && !race.frozen) {
-    const t = e.timeStamp;                 // when the key went down, not when we got round to it
-    if (lastTap.dir === flipDir && t - lastTap.t < 330) { if (car.startFlip(flipDir)) endTutorial(true); lastTap.t = 0; }
-    else lastTap = { dir: flipDir, t };
+  // tricks (in the air): double-tap W front flip, S backflip, A / D barrel roll left / right
+  const trick = { KeyW: [1, 'flip'], ArrowUp: [1, 'flip'], KeyS: [-1, 'flip'], ArrowDown: [-1, 'flip'],
+    KeyA: [-1, 'roll'], ArrowLeft: [-1, 'roll'], KeyD: [1, 'roll'], ArrowRight: [1, 'roll'] }[e.code];
+  if (trick && !flying && !race.frozen) {
+    const t = e.timeStamp, id = trick.join();         // when the key went down, not when we got round to it
+    if (lastTap.id === id && t - lastTap.t < 330) { if (car.startFlip(...trick)) endTutorial(true); lastTap.t = 0; }
+    else lastTap = { id, t };
   }
   if (e.code === 'KeyC' && !flying) setCam((camMode + 1) % 3);
   if (e.code === 'KeyH') { controlsOpen = !controlsOpen; localStorage.setItem('rp-controls', controlsOpen ? 'open' : 'hidden'); renderControls(); }
@@ -431,7 +432,7 @@ addEventListener('keydown', (e) => {
     else { document.exitPointerLock?.(); chase.snap(); }
   }
 });
-let lastTap = { dir: 0, t: 0 };
+let lastTap = { id: '', t: 0 };
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 const down = (...codes) => codes.some((c) => keys.has(c));
@@ -549,7 +550,7 @@ function effects(dt) {
     const p = v.wheelContactPoint(i);
     if (!p) continue;
     if (map.cleanAt?.(p.x, p.z)) continue;          // no dust off concrete
-    const dirty = map.dirtAt(p.x, p.z);
+    const dirty = map.dirtAt(p.x, p.z, p.y);
     const rate = (speed > 5 ? speed * 0.25 : 0) + (slide && speed > 3 ? 6 : 0) + (car.input.throttle && speed < 8 ? 3 : 0);
     const n = rate * dt * (0.2 + dirty * 0.8) * (i >= 2 ? 1.6 : 0.6);
     const count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
@@ -658,7 +659,7 @@ function soundUpdate(dt) {
     if (!v.wheelIsInContact(i)) continue;
     contact++;
     const p = v.wheelContactPoint(i);
-    if (p) dirt += map.dirtAt(p.x, p.z);
+    if (p) dirt += map.dirtAt(p.x, p.z, p.y);
   }
   dirt = contact ? dirt / contact : 0;
   // sideways speed = sliding
@@ -819,7 +820,7 @@ function frame(now) {
 requestAnimationFrame((t) => { last = t; frame(t); });
 
 // menus and HUD scale with the window: 1 at 1366 x 768, bigger on big screens, a bit smaller on small ones
-const uiScale = () => document.documentElement.style.setProperty('--ui', Math.min(1.6, Math.max(0.78, Math.min(innerWidth / 1366, innerHeight / 768))).toFixed(3));
+const uiScale = () => document.documentElement.style.setProperty('--ui', Math.min(1.6, Math.max(innerHeight < 560 ? 0.6 : 0.78, Math.min(innerWidth / 1366, innerHeight / 768))).toFixed(3));
 uiScale();
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -841,7 +842,8 @@ const hintEl = document.getElementById('hint');
 if (map.freeride) document.body.classList.add('freeride');
 
 // ---------------------------------------------------------------- controls panel (bottom left, H hides it)
-let controlsOpen = localStorage.getItem('rp-controls') !== 'hidden';
+// open unless you've hidden it (on short screens it starts hidden: it would cover half the view)
+let controlsOpen = localStorage.getItem('rp-controls') ? localStorage.getItem('rp-controls') !== 'hidden' : innerHeight >= 560;
 function renderControls() {
   const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join('');
   const row = (keys, label, cls = '') => `<div class="c-row ${cls}"><span class="c-keys">${keys}</span><span>${label}</span></div>`;
@@ -856,6 +858,7 @@ function renderControls() {
     ${row(k('E'), 'Horn')}
     ${row('<kbd class="wide">Drag</kbd>', 'Look around')}
     ${row('<kbd class="wide">W W</kbd><kbd class="wide">S S</kbd>', 'Flip <span class="c-dim">(double-tap)</span>', 'c-flip')}
+    ${row('<kbd class="wide">A A</kbd><kbd class="wide">D D</kbd>', 'Barrel roll <span class="c-dim">(double-tap)</span>', 'c-flip')}
     ${row('<kbd class="wide">W S</kbd><kbd class="wide">A D</kbd>', 'Tilt in air')}
     ${map.lines.length ? row(k('Tab'), 'Best times') + row(k('G'), 'Ghost') : ''}
     ${row(k('Esc'), 'Pause')}`;

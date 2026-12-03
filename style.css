@@ -109,6 +109,8 @@ kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 2px 7px; border
 /* one row of cards, however many maps there are (2 x 2 on narrow windows) */
 .maps { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 260px)); justify-content: center; gap: 16px; }
 @media (max-width: 980px) { .maps { grid-template-columns: repeat(2, minmax(0, 260px)); } .mapcard .thumb { height: 120px; } }
+@media (max-height: 560px) and (min-width: 640px) { .maps { grid-template-columns: repeat(var(--n, 4), minmax(0, 220px)); } .mapcard .thumb { height: 96px; } }
+@media (max-height: 600px) { #p-keys, .pause-bg .keyhint { display: none; } }
 .mapcard { background: rgba(18,20,24,.92); border: none; border-radius: 14px; padding: 10px 10px 16px; cursor: pointer; text-align: left;
   box-shadow: 0 0 0 2px transparent; transition: transform .12s, box-shadow .12s; }
 .mapcard:hover, .mapcard:focus-visible { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--accent); outline: none; }
@@ -122,7 +124,8 @@ kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 2px 7px; border
 
 /* car + line pickers: info on the left, 3D behind, arrows at the bottom */
 .garage { flex-direction: column; }
-.lines-screen, .garage { background: linear-gradient(0deg, rgba(12,14,18,.6) 0%, rgba(12,14,18,0) 22%), linear-gradient(90deg, rgba(12,14,18,.75) 0%, rgba(12,14,18,.3) 32%, rgba(12,14,18,0) 52%); }
+.lines-screen, .garage { background: linear-gradient(0deg, rgba(12,14,18,.6) 0%, rgba(12,14,18,0) 22%), linear-gradient(90deg, rgba(12,14,18,.85) 0%, rgba(12,14,18,.62) 30%, rgba(12,14,18,0) 55%); }
+.lines-screen .l-info, .lines-screen .count { text-shadow: 0 1px 8px rgba(0,0,0,.55); }
 .lines-screen .back.corner, .garage .back.corner { color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
 .g-info, .l-info { position: absolute; left: 6vw; top: 50%; transform: translateY(-55%); width: 330px; }
 .g-name { font-size: 38px; font-weight: 800; line-height: 1.05; margin-top: 8px; }
@@ -223,10 +226,11 @@ body.playing.looking canvas { cursor: grabbing; }
 #run.show ~ #toast { top: 118px; }   /* keep messages clear of the line timer */
 
 /* flip tutorial (first big air) */
-#tut { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%) scale(.92); width: 420px; padding: 16px 18px 14px; border-radius: 18px; background: rgba(14,16,20,.86); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 60px rgba(0,0,0,.45); text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; z-index: 6; zoom: var(--ui); }
+#tut { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%) scale(.92); width: 600px; max-width: 94vw; padding: 16px 18px 14px; border-radius: 18px; background: rgba(14,16,20,.86); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 60px rgba(0,0,0,.45); text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; z-index: 6; zoom: var(--ui); }
 #tut.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 #tut .t-head { font-size: 22px; font-weight: 900; letter-spacing: .02em; margin-bottom: 10px; }
-#tut .t-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#tut .t-cards { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 12px; }
+#tut .t-or { align-self: center; font-size: 12px; color: var(--muted); margin: 0 2px; }
 #tut .t-card { background: rgba(255,255,255,.05); border-radius: 12px; padding: 8px 8px 10px; }
 #tut svg { width: 100%; height: 96px; }
 #tut .t-keys { display: flex; gap: 6px; justify-content: center; margin: 2px 0 6px; }

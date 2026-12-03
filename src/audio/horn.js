@@ -7,6 +7,7 @@ const HORNS = {
   drift:   { notes: [440, 554], wave: 'square', cut: 3000, vol: 0.15 },
   muscle:  { notes: [330, 415], wave: 'sawtooth', cut: 1800, vol: 0.17 },
   quad:    { notes: [620], wave: 'square', cut: 3200, vol: 0.13 },            // little beep
+  bike:    { notes: [720], wave: 'square', cut: 3600, vol: 0.12 },            // tiny meep
   buggy:   { notes: [494, 622], wave: 'square', cut: 2800, vol: 0.15 },
   trophy:  { notes: [294, 370], wave: 'sawtooth', cut: 1600, vol: 0.18 },
   monster: { notes: [165, 208, 247], wave: 'sawtooth', cut: 1400, vol: 0.22 }, // air horn
