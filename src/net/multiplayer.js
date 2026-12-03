@@ -174,7 +174,7 @@ export class Multiplayer {
       const a = Math.min(age, 0.35), T = p.target;
       _v.copy(T.vel).multiplyScalar(a).add(T.pos);
       if (p.pos.distanceToSquared(_v) > 144) { p.pos.copy(_v); p.ghost = true; } else p.pos.lerp(_v, k);
-      if (jumped) p.ghost = true;
+      if (jumped || this.ghostAll) p.ghost = true;
       if (local) {
         const near = p.pos.distanceToSquared(local) < 36;
         if (p.ghost && !near) p.ghost = false;

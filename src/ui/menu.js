@@ -150,7 +150,7 @@ export function createUI(on) {
         <button class="btn primary" id="l-ride">Ride this line</button>
         <button class="arrow" id="l-next" aria-label="Next">›</button>
         <div class="count" id="l-count"></div>
-        <button class="link" id="l-race" hidden>🏁 Host a race on this line</button>
+        <button class="btn race-btn" id="l-race" hidden>🏁 Host a race on this line</button>
       </div>
     </div>`));
   linesEl.querySelector('#l-prev').onclick = () => on.lineStep(-1);
@@ -192,7 +192,7 @@ export function createUI(on) {
       linesEl.querySelector('#l-count').textContent = `${i + 1} / ${n}`;
       linesEl.querySelector('#l-facts').innerHTML =
         `<div><b>${line.length >= 1000 ? (line.length / 1000).toFixed(1) + ' km' : line.length + ' m'}</b><span>${line.closed ? 'lap' : 'length'}</span></div><div><b>${line.jumps}</b><span>jumps</span></div>`;
-      linesEl.querySelector('#l-cars').innerHTML = line.carNames ? `<span class="eyebrow">Best cars</span> ${line.carNames.slice(0, 4).join(' · ')}` : `<span class="eyebrow">Best cars</span> any car`;
+      linesEl.querySelector('#l-cars').innerHTML = line.carNames ? `<span class="eyebrow">Recommended cars</span> ${line.carNames.slice(0, 4).join(' · ')}` : `<span class="eyebrow">Recommended cars</span> any car`;
     },
     setHostBtn(text) { const b = linesEl.querySelector('#l-race'); if (b.textContent !== text) b.textContent = text; b.hidden = !text; },
     setLineBoard(html) { linesEl.querySelector('#l-board').innerHTML = html; },

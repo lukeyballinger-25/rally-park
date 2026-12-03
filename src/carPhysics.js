@@ -90,6 +90,7 @@ export class CarPhysics {
     this.vehicle = v;
 
     this.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 };
+    this.soak = 0;            // seconds of extra shock damping left after a landing
     this.steerAngle = 0;
     this.grounded = 0;     // number of wheels touching
     this.airTime = 0;
@@ -182,6 +183,21 @@ export class CarPhysics {
         b.setLinvel({ x: lv.x + up.x * k, y: lv.y + up.y * k, z: lv.z + up.z * k }, true);
         const w = b.angvel();
         b.setAngvel({ x: w.x * 0.5, y: w.y, z: w.z * 0.5 }, true);
+      }
+    }
+    // after a landing the shocks soak it up: much more rebound damping for a moment, and the body
+    // isn't allowed to spring back up off the ground. It still pitches and rolls a little.
+    if (contacts > 0 && airBefore > 0.3) this.soak = Math.min(1.4, 0.6 + airBefore * 0.35);
+    if (this.soak > 0) {
+      this.soak = Math.max(0, this.soak - dt);
+      const f = Math.min(1, this.soak / 0.6), sp = s.suspension;
+      for (let i = 0; i < 4; i++) {
+        v.setWheelSuspensionRelaxation(i, sp.relaxation * (1 + 3.5 * f));
+        v.setWheelSuspensionCompression(i, sp.compression * (1 + 0.9 * f));
+      }
+      if (contacts > 0) {
+        const lv = b.linvel(), vn = lv.x * up.x + lv.y * up.y + lv.z * up.z;
+        if (vn > 0.2) { const k = (vn - 0.2) * 0.4 * f; b.setLinvel({ x: lv.x - up.x * k, y: lv.y - up.y * k, z: lv.z - up.z * k }, true); }
       }
     }
 

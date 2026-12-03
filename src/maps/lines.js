@@ -158,6 +158,9 @@ export function rasterLine(line, g, bedAt, skip = null) {
   let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
   for (const [x, z] of pts) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
   const R = W + 26, { N, half, heights, road } = g;
+  // wide landings (over the canyon): broad gentle sides so they look like earth, not a rock tower
+  const wide = line.feats.flatMap((f) => (f.p.marks || []).filter((m) => m.wide).map((m) => [f.s0 + m.lipU + 1, f.s0 + m.endU]));
+  const wideAt = (s) => wide.some(([a, b]) => s > a && s < b);
   for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits are wide)
   for (let i = Math.max(0, Math.floor(Z0 - R + half)); i <= Math.min(N - 1, Math.ceil(Z1 + R + half)); i++) {
     const z = -half + i;
@@ -176,7 +179,7 @@ export function rasterLine(line, g, bedAt, skip = null) {
         if (bank > 0 && out > -W) heights[k] += bank * Math.min(out + W, 2 * W + 6) * (1 - smoothstep(W + 6, W + 24, out));
       }
       const ph = line.profileAt(H.s);
-      if (ph > 0) heights[k] += ph * (1 - smoothstep(W - 0.5, W + Math.max(3, ph * 1.2), H.d));
+      if (ph > 0) heights[k] += ph * (1 - smoothstep(W - 0.5, W + Math.max(3, ph * (wide.length && wideAt(H.s) ? 4 : 1.2)), H.d));
       // pits are wider than the track with gentle sides, so you can drive out if you come up short
       else if (ph < 0) heights[k] += ph * (1 - smoothstep(W + 1, W + 2 - ph * 3, H.d));
       if (!line.noTrack) road[k] = Math.max(road[k], 1 - smoothstep(W, W + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));

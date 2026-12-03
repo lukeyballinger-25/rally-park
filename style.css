@@ -203,3 +203,5 @@ body:not(.playing) #letters { display: none; }
 .mc-badge { font-size: 12px; font-weight: 700; color: var(--accent, #ff8a3d); margin-top: 4px; min-height: 0; }
 .mc-badge:empty { display: none; }
 body.freeride #toast { top: 82px; }
+.g-bottom .race-btn { grid-column: 1 / -1; width: 300px; justify-content: center; background: rgba(255,190,60,.16); border: 2px solid #ffbe3c; color: #fff; font-size: 16px; font-weight: 800; }
+.g-bottom .race-btn:hover, .g-bottom .race-btn:focus-visible { background: rgba(255,190,60,.32); }

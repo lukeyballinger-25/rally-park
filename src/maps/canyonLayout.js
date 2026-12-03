@@ -86,7 +86,7 @@ function lineDefs() {
   {
     const a = new Seq().gap(gap('hl-1', { h: 3, pit: 3 })).run(100).gap(gap('hl-2', { h: 3.4, pit: 3 })).run(30);
     const b = new Seq().gap(gap('hl-up', { h: 3, up: 2, after: 5, pit: 2 })).run(40).to(30, 0).run(70)
-      .gap(gap('hl-canyon', { h: 3.6, pit: 0, land: 50 }));
+      .gap(gap('hl-canyon', { h: 3.6, pit: 0, land: 50, wide: true }));
     const hip = new Seq().gap(gap('hl-hip', { h: 3.4, pit: 3, land: 36 })).run(10);
     const t = crossing(CROSS[0], [{ s: 100 }, { j: a.profile() }, { s: 20 }], b.profile(),
       [{ s: 120 }, { j: hip.profile(), hip: 40, r: 100 }, { s: 120 }, { t: -40, r: 150 }, { s: 80 }]);
@@ -97,7 +97,7 @@ function lineDefs() {
   {
     const a = new Seq().gap(gap('cg-2', { h: 4.4, pit: 5 })).run(30);
     const hip = new Seq().gap(gap('cg-hip', { h: 4, pit: 4, land: 44 })).run(10);
-    const b = new Seq().run(90).gap(gap('cg-canyon', { h: 4.6, pit: 0, land: 60 }));
+    const b = new Seq().run(90).gap(gap('cg-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
     const c = new Seq().gap(gap('cg-3', { h: 4.8, pit: 6 })).run(30);
     const t = crossing(CROSS[1], [{ s: 170 }, { j: a.profile() }, { s: 30 }, { j: hip.profile(), hip: 35, r: 110 }, { s: 20 }, { t: -35, r: 160 }, { s: 10 }], b.profile(),
       [{ s: 130 }, { j: c.profile() }, { s: 60 }]);
@@ -108,7 +108,7 @@ function lineDefs() {
   {
     const a = new Seq().gap(gap('mc-1', { h: 5, pit: 6 })).run(40);
     const mesa = new Seq().run(60).to(90, 12).run(180)
-      .gap(gap('mc-canyon', { h: 4, pit: 0, up: -12, after: 0, land: 110 }));
+      .gap(gap('mc-canyon', { h: 4, pit: 0, up: -12, after: 0, land: 110, wide: true }));
     const b = new Seq().gap(gap('mc-2', { h: 5, pit: 6 })).run(30);
     const hip = new Seq().gap(gap('mc-hip', { h: 4.6, pit: 5, land: 46 })).run(10);
     const t = crossing(CROSS[2], [{ s: 200 }, { j: a.profile() }, { s: 40 }], mesa.profile(),
@@ -118,7 +118,7 @@ function lineDefs() {
 
   // Double Cross (hard): over the canyon, a big gap on the east side, round, and back over uphill
   {
-    const a = new Seq().gap(gap('dc-1', { h: 4.4, pit: 5 })).run(90).gap(gap('dc-canyon', { h: 4.6, pit: 0, land: 60 }));
+    const a = new Seq().gap(gap('dc-1', { h: 4.4, pit: 5 })).run(90).gap(gap('dc-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
     const b = new Seq().gap(gap('dc-2', { h: 5, pit: 6 })).run(30);
     // uphill: the west rim is 10 m higher, so a tall kicker and the landing is the rim itself (a step-up)
     const back = new Seq().run(100).gap(gap('dc-back', { h: 6, k: 30, pit: 0, up: -6, deck: 30, land: 20 }));

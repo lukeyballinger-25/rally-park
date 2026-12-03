@@ -34,7 +34,7 @@ function firebaseTransport() {
     raceRide(id, info) {
       if (race?.id !== id) return;
       riderRef = F.ref(db, `${base}/race/riders/${pid}`);
-      F.set(riderRef, info).catch(() => {}); F.onDisconnect(riderRef).remove();
+      F.set(riderRef, { ...info, j: F.serverTimestamp() }).catch(() => {}); F.onDisconnect(riderRef).remove();
     },
     raceUnride() { if (riderRef) { F.onDisconnect(riderRef).cancel(); F.remove(riderRef).catch(() => {}); riderRef = null; } },
     raceResult(id, r) { if (race?.id === id) F.set(F.ref(db, `${base}/race/results/${pid}`), r).catch(() => {}); },
@@ -105,7 +105,7 @@ function localTransport() {
     now: () => Date.now(),
     say(m) { ch?.postMessage({ type: 'say', pid, m: String(m).slice(0, 60) }); },
     raceHost(r) { post({ type: 'race', r }); },
-    raceRide(id, info) { post({ type: 'rider', id, pid, info }); },
+    raceRide(id, info) { post({ type: 'rider', id, pid, info: { ...info, j: Date.now() } }); },
     raceUnride() { if (race?.riders?.[pid]) post({ type: 'rider', id: race.id, pid, info: null }); },
     raceResult(id, r) { post({ type: 'result', id, pid, r }); },
     raceEnd() { post({ type: 'raceEnd' }); },

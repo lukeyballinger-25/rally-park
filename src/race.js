@@ -54,14 +54,19 @@ export class Race {
   join() {
     if (!this.canJoin || !this.h.playing()) return;
     const r = this.race;
-    this.t.raceRide(r.id, { n: this.h.name(), c: this.h.car() });
+    this.t.raceRide(r.id, { n: this.h.name(), c: this.h.car() });   // (transport adds j = join time)
     this.wantJoin = null;
   }
 
   leave() { if (this.riding) this.t.raceUnride(); }
 
-  // grid slot: riders sorted by id, so every player works out the same grid
-  mySlot() { return Object.keys(this.race?.riders || {}).sort().indexOf(this.pid); }
+  // grid slot: in the order people joined (ties by id), so every player works out the same grid
+  // and nobody already on the grid gets moved when someone new joins
+  mySlot() {
+    const rs = Object.entries(this.race?.riders || {});
+    rs.sort(([a, x], [b, y]) => (x.j ?? 0) - (y.j ?? 0) || (a < b ? -1 : 1));
+    return rs.findIndex(([pid]) => pid === this.pid);
+  }
 
   // R during the countdown puts you back in your grid slot instead of the line start
   backToGrid() {
@@ -131,6 +136,8 @@ export class Race {
 
   update(carPos) {
     const r = this.race, now = this.now, playing = this.h.playing();
+    // other cars on the grid are see-through (no crashes) until just after GO
+    this.mp.ghostAll = !!r && this.riding && now < r.at + 2000;
     let count = '', invite = '', board = '';
     if (r) {
       const d = r.at - now, line = this.line;

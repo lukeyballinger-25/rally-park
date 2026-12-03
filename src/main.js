@@ -465,6 +465,9 @@ function updateLean(dt) {
   lean.accL += (accL - lean.accL) * Math.min(1, dt * 8);
   const targetRoll = Math.max(-0.085, Math.min(0.085, lean.accL * 0.007));
   const targetPitch = Math.max(-0.05, Math.min(0.06, -lean.accF * 0.006));
+  // landing: the body dips on its springs and wobbles a couple of times (the physics soaks up the hit)
+  if (car.airTime === 0 && lean.air > 0.3) { lean.pitchV += Math.min(1.1, 0.35 + lean.air * 0.25) * (Math.random() < 0.5 ? 1 : 0.7); lean.rollV += (Math.random() - 0.5) * 0.8; }
+  lean.air = car.airTime;
   // springy so it settles with a little bounce
   lean.rollV += ((targetRoll - lean.roll) * 120 - lean.rollV * 14) * dt;
   lean.pitchV += ((targetPitch - lean.pitch) * 120 - lean.pitchV * 14) * dt;

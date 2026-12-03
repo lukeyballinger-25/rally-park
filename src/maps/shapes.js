@@ -119,8 +119,10 @@ export class Seq {
   // a real gap. gap = lip to landing edge. pit = how far below the run-in level the gap floor is.
   // up = landing deck height above the lip (step-up), negative for a step-down.
   // after = level once you're down the landing (default: back to where you started)
-  gap({ h, k = 6.5 * h, gap, pit = 3, up = 0, deck = 3, land, after = this.lvl, name = '', tune = null }) {
-    const b = this.lvl, lip = b + h, floor = b - pit, deckH = lip + up;
+  // wide: the landing is a broad earth mound (gentle sides) instead of a narrow ramp, e.g. over a canyon
+  gap({ h, k = 6.5 * h, gap, pit = 3, up = 0, deck = 3, land, after = this.lvl, name = '', tune = null, wide = false }) {
+    // wide (canyon) step-downs: the gap sits at the landing's height, so nothing sticks up in front of it
+    const b = this.lvl, lip = b + h, deckH = lip + up, floor = wide ? Math.min(b - pit, deckH) : b - pit;
     const back = Math.max(3, (lip - floor) * 0.75), face = Math.max(3, (deckH - floor) * 0.75);
     const mid = Math.max(0, gap - back - face);
     this.seg(k, lip, 'q');
@@ -130,7 +132,7 @@ export class Seq {
     // long landings: a fast car on a gap sized for slow ones flies a long way past the edge
     land = land ?? Math.max(36, gap * 0.7, (deckH - after) * 6 + 12);
     this.seg(deck, deckH, 'l').seg(land, after, 'r');
-    this.marks.push({ name, lipU, edgeU, lipH: lip, deckH, gap: edgeU - lipU, tune });
+    this.marks.push({ name, lipU, edgeU, lipH: lip, deckH, gap: edgeU - lipU, tune, wide, faceU: edgeU - face, endU: this.u });
     this.jumps++;
     return this;
   }
