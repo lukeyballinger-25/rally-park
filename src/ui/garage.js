@@ -1,6 +1,18 @@
 // Garage preview: a separate little 3D scene with the selected vehicle slowly turning on a platform.
 import * as THREE from 'three';
 
+// put a model's wheels where they sit when parked (no physics). Returns the suspension sag.
+export function restWheels(vis, sp) {
+  const w = sp.wheels;
+  const sag = Math.min(w.rest * 0.6, 9.81 / (4 * sp.suspension.stiffness));
+  const place = (k, x, z, rest) => vis.wheels[k].steer.position.set(x, -(rest - sag), z);
+  const restR = w.radiusRear ? w.rest - (w.radiusRear - w.radius) : w.rest, xr = w.xRear ?? w.x;
+  place(0, w.x, w.zFront, w.rest); place(1, -w.x, w.zFront, w.rest);
+  place(2, xr, w.zRear, restR); place(3, -xr, w.zRear, restR);
+  vis.update?.({ dt: 0.016, steer: 0, accL: 0, air: false, throttle: 0, brake: 0 });
+  return sag;
+}
+
 export function createGarage(renderer, envMap, vehicles) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x16181d);
@@ -42,12 +54,7 @@ export function createGarage(renderer, envMap, vehicles) {
     if (cache.has(i)) return cache.get(i);
     const def = vehicles[i], sp = def.spec, w = sp.wheels;
     const vis = def.build(sp, undefined, envMap);
-    const sag = Math.min(w.rest * 0.6, 9.81 / (4 * sp.suspension.stiffness));
-    const place = (k, x, z, rest) => vis.wheels[k].steer.position.set(x, -(rest - sag), z);
-    const rR = w.radiusRear ?? w.radius, restR = w.radiusRear ? w.rest - (w.radiusRear - w.radius) : w.rest, xr = w.xRear ?? w.x;
-    place(0, w.x, w.zFront, w.rest); place(1, -w.x, w.zFront, w.rest);
-    place(2, xr, w.zRear, restR); place(3, -xr, w.zRear, restR);
-    vis.update?.({ dt: 0.016, steer: 0, accL: 0, air: false, throttle: 0, brake: 0 });
+    const sag = restWheels(vis, sp);
     const groundY = -(w.rest - sag) - w.radius;
     const holder = new THREE.Group();
     vis.root.position.set(0, -groundY, -(w.zFront + w.zRear) / 2);

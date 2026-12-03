@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><body><script type="module">
+import { CarAudio } from './src/audio/carAudio.js';
+window.renderPreview = async (sound) => {
+  const sr = 48000, secs = 22;
+  const ctx = new OfflineAudioContext(1, sr * secs, sr);
+  const a = new CarAudio(); a.muted = false; a.active = true;
+  if (sound) a.setVehicle(sound);
+  await a.start(ctx);
+  let v = 0, y = 0, vy = 0, air = false;
+  const dt = 1 / 60;
+  for (let t = 0; t < secs; t += dt) {
+    // script: idle + blips, launch on dirt, upshifts, handbrake slide, jump + landing, lift (pops), crash, slow on grass
+    let throttle = 0, brake = 0, handbrake = false, slide = 0, dirt = 1, contact = 1;
+    if (t < 2.5) throttle = (t > 1.0 && t < 1.35) || (t > 1.7 && t < 2.0) ? 1 : 0;
+    else if (t < 9) throttle = 1;
+    else if (t < 10.5) { throttle = 1; handbrake = t < 9.6; slide = 1; }
+    else if (t < 11.6) throttle = 1;
+    else if (t < 14) throttle = 0;
+    else if (t < 17) { throttle = 1; dirt = 0.1; }
+    else if (t < 19) { brake = 1; dirt = 0.1; }
+    if (t > 2.5 || throttle) {
+      const acc = throttle ? 7 * Math.max(0, 1 - (v / 38) ** 2) : brake ? -10 : -1;
+      if (t > 2.5) v = Math.max(0, v + acc * dt - (handbrake ? 6 * dt : 0));
+    }
+    // jump at 11.6s: airborne ~1.6s
+    if (t >= 11.6 && t < 13.2) { contact = 0; air = true; }
+    if (air && t >= 13.2) { air = false; a.land(0.9, t); }
+    if (t >= 17.5 && t < 17.5 + dt) a.crash(0.8, t);
+    if (t > 2.5 && t < 4 && throttle) slide = Math.max(slide, 0.5 * (1 - v / 7));
+    a.update(dt, { speed: v, hSpeed: v, throttle, brake, grounded: contact > 0, handbrake, contact, dirt, slide }, t);
+  }
+  const buf = await ctx.startRendering();
+  const d = buf.getChannelData(0);
+  let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
+  const pcm = new Int16Array(d.length);
+  for (let i = 0; i < d.length; i++) pcm[i] = Math.max(-1, Math.min(1, d[i])) * 32000;
+  const bytes = new Uint8Array(pcm.buffer);
+  let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return { peak, b64: btoa(bin) };
+};
+window.previewReady = true;
+</script></body></html>

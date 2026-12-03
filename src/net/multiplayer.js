@@ -28,6 +28,8 @@ export class Multiplayer {
     this.t.onPlayer = (pid, info) => this.playerInfo(pid, info);
     this.t.onState = (pid, s) => this.playerState(pid, s);
     this.t.onLeave = (pid) => this.remove(pid, true);
+    this.t.onRace = (r) => this.onRace(r);
+    this.onRace = () => {};
   }
 
   get joined() { return this.status === 'online'; }

@@ -140,6 +140,7 @@ export function createUI(on) {
         <div class="g-name" id="l-name"></div>
         <div class="muted g-desc" id="l-desc"></div>
         <div class="g-facts" id="l-facts"></div>
+        <div class="l-cars" id="l-cars"></div>
         <div class="l-board" id="l-board"></div>
       </div>
       <div class="g-bottom">
@@ -147,13 +148,13 @@ export function createUI(on) {
         <button class="btn primary" id="l-ride">Ride this line</button>
         <button class="arrow" id="l-next" aria-label="Next">›</button>
         <div class="count" id="l-count"></div>
-        <button class="link" id="l-free">or just free drive</button>
+        <button class="link" id="l-race" hidden>🏁 Host a race on this line</button>
       </div>
     </div>`));
   linesEl.querySelector('#l-prev').onclick = () => on.lineStep(-1);
   linesEl.querySelector('#l-next').onclick = () => on.lineStep(1);
   linesEl.querySelector('#l-ride').onclick = () => on.lineRide();
-  linesEl.querySelector('#l-free').onclick = () => on.freeDrive();
+  linesEl.querySelector('#l-race').onclick = () => on.hostRace();
 
   root.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => on.back(); });
 
@@ -188,8 +189,10 @@ export function createUI(on) {
       linesEl.querySelector('#l-count').textContent = `${i + 1} / ${n}`;
       linesEl.querySelector('#l-facts').innerHTML =
         `<div><b>${line.length >= 1000 ? (line.length / 1000).toFixed(1) + ' km' : line.length + ' m'}</b><span>${line.closed ? 'lap' : 'length'}</span></div><div><b>${line.jumps}</b><span>jumps</span></div>`;
+      linesEl.querySelector('#l-cars').innerHTML = line.carNames ? `<span class="eyebrow">Best cars</span> ${line.carNames.slice(0, 4).join(' · ')}` : `<span class="eyebrow">Best cars</span> any car`;
     },
-    setLineBoard(html) { linesEl.querySelector('#l-board').innerHTML = `<div class="eyebrow">Best times</div>${html}`; },
+    setHostBtn(text) { const b = linesEl.querySelector('#l-race'); if (b.textContent !== text) b.textContent = text; b.hidden = !text; },
+    setLineBoard(html) { linesEl.querySelector('#l-board').innerHTML = html; },
     setGarage(def, i, n, selected) {
       garageEl.querySelector('#g-name').textContent = def.name;
       garageEl.querySelector('#g-desc').textContent = def.desc;

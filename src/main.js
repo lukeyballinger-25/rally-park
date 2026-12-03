@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { MAP_DEFS } from './maps/index.js';
+import { MEDALS } from './maps/medals.js';
 import { FlyCamera } from './flyCam.js';
 import { ChaseCamera } from './chaseCam.js';
 import { createPhysics } from './physics.js';
@@ -9,12 +10,13 @@ import { VEHICLES } from './vehicles/index.js';
 import { Dust } from './dust.js';
 import { CarAudio } from './audio/carAudio.js';
 import { createUI } from './ui/menu.js';
-import { createGarage } from './ui/garage.js';
+import { createGarage, restWheels } from './ui/garage.js';
 import { CinematicCamera } from './cinematicCam.js';
 import { Weather } from './weather.js';
 import { LineTimer, fmtTime } from './lineTimer.js';
 import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
+import { Race } from './race.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -96,6 +98,16 @@ const mp = new Multiplayer({ scene, RAPIER, world, vehicles: VEHICLES, envMap, c
 mp.audio = audio;
 
 // ---------------------------------------------------------------- line times + live leaderboards
+// medal times + the cars that can clear each line's gaps
+for (const l of map.lines) {
+  const m = MEDALS[MAP_ID]?.[l.name];
+  if (!m) continue;
+  l.medals = m.medals;
+  l.minT = m.min;
+  l.carNames = m.cars.length >= VEHICLES.length ? null : m.cars.map((id) => VEHICLES.find((v) => v.id === id)?.name).filter(Boolean);
+}
+const MEDAL = [['🥇', 'Gold'], ['🥈', 'Silver'], ['🥉', 'Bronze']];
+const medalOf = (line, t) => (t === null || !line.medals ? -1 : line.medals.findIndex((m) => t <= m));
 const timer = new LineTimer(map.lines);
 const lb = createLeaderboard(params);
 let boards = null;                         // { lineKey: [{ uid, n, t, c }] fastest first }
@@ -117,14 +129,19 @@ lb.watch(MAP_ID, (b) => {
     }
   }
   boards = b; boardDirty = true;
-  if (state === 'lines') ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
+  if (state === 'lines') ui.setLineBoard(pickerHtml(map.lines[lineIdx]));
 });
+function pickerHtml(line) {
+  const mine = medalOf(line, myBest(line.key));
+  const medals = line.medals ? `<div class="l-medals">${line.medals.map((t, i) => `<div class="${i === mine ? 'got' : i > mine && mine >= 0 ? 'got dim' : ''}">${MEDAL[i][0]}<b>${fmtTime(t)}</b></div>`).join('')}</div>` : '';
+  return `${medals}<div class="eyebrow">Best times</div>${boardHtml(line, 3)}`;
+}
 function boardHtml(line, top = 5) {
   const rows = boards?.[line.key] || [], mi = rows.findIndex((r) => r.uid === lb.uid);
   const list = rows.slice(0, top).map((r, i) => [i, r]);
   if (mi >= top) list.push([mi, rows[mi]]);
   if (!list.length) return `<div class="b-empty">No times yet. Set the first one!</div>`;
-  return list.map(([i, r]) => `<div class="b-row${r.uid === lb.uid ? ' me' : ''}"><span>${i + 1}</span><b>${esc(r.n)}</b><i>${fmtTime(r.t)}</i></div>`).join('');
+  return list.map(([i, r]) => `<div class="b-row${r.uid === lb.uid ? ' me' : ''}"><span>${i + 1}</span>${carIcon(r.c)}<b>${esc(r.n)}</b><i>${fmtTime(r.t)}</i></div>`).join('');
 }
 function nearestLine() {
   const p = car.body.translation();
@@ -135,21 +152,38 @@ function nearestLine() {
 function runMsg(html, secs) { runEl.innerHTML = html; runEl.classList.add('show'); runMsgUntil = performance.now() + secs * 1000; }
 function timerFrame(dt) {
   const ev = state === 'playing' && !flying ? timer.update(dt, carPos) : (timer.jump(), null);
-  if (ev?.type === 'start') { boardLine = ev.line; boardDirty = true; runMsgUntil = 0; }
+  if (ev?.type === 'start') { boardLine = ev.line; boardDirty = true; runMsgUntil = 0; ghostStart(ev.line); }
+  if (ev?.type === 'cancel') ghostStop();
   if (ev?.type === 'cancel') runMsg(`<div class="r-name">${esc(ev.line.name)}</div><div class="r-sub">Run cancelled · ${ev.reason}</div>`, 2.5);
   if (ev?.type === 'finish') {
     const line = ev.line, prev = myBest(line.key), t = ev.time;
     const gap = (ms) => ms < 60000 ? (ms / 1000).toFixed(2) : fmtTime(ms);
     const verdict = prev === null ? 'First time on this line!' : t < prev ? `New best! −${gap(prev - t)}s` : `+${gap(t - prev)}s off your best`;
-    runMsg(`<div class="r-name">${esc(line.name)}</div><div class="r-time">${fmtTime(t)}</div><div class="r-sub${prev === null || t < prev ? ' good' : ''}">${verdict}</div>`, 5);
+    const got = medalOf(line, t), had = medalOf(line, prev);
+    const medal = got >= 0 ? `<div class="r-medal">${MEDAL[got][0]} ${MEDAL[got][1]}${had < 0 || got < had ? ' medal!' : ''}</div>` : line.medals ? `<div class="r-sub">Bronze is ${fmtTime(line.medals[2])}</div>` : '';
+    runMsg(`<div class="r-name">${esc(line.name)}</div><div class="r-time">${fmtTime(t)}</div>${medal}<div class="r-sub${prev === null || t < prev ? ' good' : ''}">${verdict}</div>`, 5);
+    if (line.minT && t < line.minT) {
+      // quicker than any car can really do it: don't save it
+      runMsg(`<div class="r-name">${esc(line.name)}</div><div class="r-time">${fmtTime(t)}</div><div class="r-sub">Too quick to be real · not saved</div>`, 5);
+      ghostStop(); return;
+    }
     lb.submit(MAP_ID, line.key, { n: me().name, t, c: VEHICLES[vehicleIdx].id });
+    ghostFinish(line, t, ev.splits);
+    race.finished(line.key);
     boardLine = line; boardUntil = performance.now() + 9000; boardDirty = true;
   }
+  if (!timer.running && (ghost.vis || ghost.rec)) ghostStop();
   // live clock
   const now = performance.now();
   if (timer.running) {
     const best = myBest(timer.line.key);
-    runEl.innerHTML = `<div class="r-name">${esc(timer.line.name)}</div><div class="r-time">${fmtTime(timer.time)}</div>${best !== null ? `<div class="r-sub">Best ${fmtTime(best)}</div>` : ''}`;
+    const L = timer.line, m = medalOf(L, timer.time);
+    const target = m >= 0 ? `<div class="r-sub">${MEDAL[m][0]} ${fmtTime(L.medals[m])}</div>` : '';
+    // split: ahead (green) or behind (red) your best at the last checkpoint
+    const sp = timer.split, ref = sp && ghost.best?.s?.[sp.i];
+    const split = ref != null ? `<div class="r-split ${sp.t <= ref ? 'good' : 'bad'}">${sp.t <= ref ? '−' : '+'}${((Math.abs(sp.t - ref)) / 1000).toFixed(2)}</div>` : '';
+    runEl.innerHTML = `<div class="r-name">${esc(L.name)}</div><div class="r-time">${fmtTime(timer.time)}</div>${split}${target}${best !== null ? `<div class="r-sub">Best ${fmtTime(best)}</div>` : ''}`;
+    ghostFrame();
     runEl.classList.add('show');
   } else if (now > runMsgUntil) runEl.classList.remove('show');
   // leaderboard: during a run, just after one, or while Tab is held
@@ -163,6 +197,100 @@ function timerFrame(dt) {
   boardEl.classList.toggle('show', show && !!boardLine);
 }
 const me = () => ({ name: localStorage.getItem('rp-name') || 'Player', car: VEHICLES[vehicleIdx].id });
+const carIcon = (c) => { const v = VEHICLES.find((x) => x.id === c); return v ? `<img class="b-car" src="assets/cars/${v.id}.png" alt="" title="${v.name}">` : '<span class="b-car"></span>'; };
+
+// ---------------------------------------------------------------- lobby races
+const race = new Race(mp, {
+  name: () => me().name,
+  car: () => VEHICLES[vehicleIdx].id,
+  lineByKey,
+  playing: () => state === 'playing',
+  icon: carIcon, fmt: fmtTime, esc,
+  // put the car in its start-grid slot: side by side across the track, rows behind the start
+  place(line, slot) {
+    if (!line) return;
+    const s = line.start, cols = Math.max(1, Math.floor((line.W * 2) / 4)), col = slot % cols, row = Math.floor(slot / cols);
+    const lat = (col - (cols - 1) / 2) * 4, back = row * 7 + 2;
+    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+    const x = s.x + fz * lat - fx * back, z = s.z - fx * lat - fz * back;
+    if (rideIdx !== map.lines.indexOf(line)) { rideIdx = map.lines.indexOf(line); ridden = true; }
+    car.reset({ x, y: map.heightAt(x, z) + rideHeight(spec) + 0.3, z }, s.heading);
+    capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+    timer.cancel(); timer.jump();
+    chase.snap();
+  },
+});
+
+// ---------------------------------------------------------------- ghost of your best run (saved on this device)
+// While you ride a line the car's pose is recorded 10 times a second. Beat your best and the recording
+// (plus your checkpoint splits) is saved; next run a see-through copy of that car drives it alongside you.
+const GHOST_HZ = 10;
+const ghost = { on: localStorage.getItem('rp-ghost') !== 'off', best: null, rec: null, models: new Map(), vis: null };
+const ghostKey = (line) => `rp-ghost-${MAP_ID}-${line.key}`;
+const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+function ghostModel(id) {
+  if (ghost.models.has(id)) return ghost.models.get(id);
+  const def = VEHICLES.find((v) => v.id === id);
+  if (!def) return null;
+  const vis = def.build(def.spec, undefined, envMap);
+  restWheels(vis, def.spec);
+  vis.root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = false;
+    const fade = (m) => { m = m.clone(); m.transparent = true; m.opacity = 0.35; m.depthWrite = false; return m; };
+    o.material = Array.isArray(o.material) ? o.material.map(fade) : fade(o.material);
+  });
+  vis.root.visible = false;
+  scene.add(vis.root);
+  ghost.models.set(id, vis);
+  return vis;
+}
+function ghostStart(line) {
+  ghostStop();
+  try { ghost.best = JSON.parse(localStorage.getItem(ghostKey(line)) || 'null'); } catch { ghost.best = null; }
+  ghost.rec = { f: [] };
+  if (ghost.on && ghost.best?.f?.length) ghost.vis = ghostModel(ghost.best.c);
+}
+function ghostStop() {
+  if (ghost.vis) ghost.vis.root.visible = false;
+  ghost.vis = null; ghost.rec = null;
+}
+function ghostFrame() {
+  const tt = timer.time / 1000 * GHOST_HZ;
+  // record
+  const rec = ghost.rec;
+  if (rec) while (rec.f.length / 7 <= tt) rec.f.push(r2(carPos.x), r2(carPos.y), r2(carPos.z), r3(carQuat.x), r3(carQuat.y), r3(carQuat.z), r3(carQuat.w));
+  // play back
+  const vis = ghost.vis;
+  if (!vis) return;
+  const f = ghost.best.f, n = f.length / 7, i = Math.floor(tt);
+  if (i >= n - 1) { vis.root.visible = false; return; }
+  const k = tt - i, a = i * 7, b = a + 7;
+  vis.root.position.set(f[a] + (f[b] - f[a]) * k, f[a + 1] + (f[b + 1] - f[a + 1]) * k, f[a + 2] + (f[b + 2] - f[a + 2]) * k);
+  _gq.set(f[a + 3], f[a + 4], f[a + 5], f[a + 6]);
+  _gq2.set(f[b + 3], f[b + 4], f[b + 5], f[b + 6]);
+  vis.root.quaternion.slerpQuaternions(_gq, _gq2, k);
+  vis.root.visible = true;
+}
+const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
+function ghostFinish(line, t, splits) {
+  const rec = ghost.rec, prev = ghost.best;
+  ghostStop();
+  if (rec && (!prev || t < prev.t)) {
+    const best = { t, c: VEHICLES[vehicleIdx].id, s: splits.map(Math.round), f: rec.f };
+    try { localStorage.setItem(ghostKey(line), JSON.stringify(best)); } catch { /* storage full: keep the old ghost */ }
+  }
+  // a lap starts again straight away
+  if (timer.running) ghostStart(line);
+}
+function toggleGhost() {
+  ghost.on = !ghost.on;
+  localStorage.setItem('rp-ghost', ghost.on ? 'on' : 'off');
+  if (!ghost.on && ghost.vis) { ghost.vis.root.visible = false; ghost.vis = null; }
+  else if (ghost.on && timer.running && ghost.best?.f?.length) ghost.vis = ghostModel(ghost.best.c);
+  camLabel.textContent = ghost.on ? 'Ghost on' : 'Ghost off'; camLabel.classList.add('show');
+  clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 1300);
+}
 
 // ---------------------------------------------------------------- vehicles
 let vehicleIdx = Math.max(0, VEHICLES.findIndex((v) => v.id === localStorage.getItem('rp-vehicle')));
@@ -235,7 +363,9 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'KeyM') { audio.setMuted(!audio.muted); updateMuteLabel(); }
-  if (e.code === 'KeyR') resetCar(false);
+  if (e.code === 'KeyR' && !race.backToGrid()) restartLine();
+  if (e.code === 'KeyJ') race.join();
+  if (e.code === 'KeyG') toggleGhost();
   if (e.code === 'KeyC' && !flying) setCam((camMode + 1) % 3);
   if (e.code === 'KeyH') hintEl.classList.toggle('show');
   if (e.code === 'KeyF') {
@@ -253,6 +383,7 @@ function readInput() {
   if (window.__rpFrozen) return;
   const inp = car.input;
   if (flying || state !== 'playing') { Object.assign(inp, { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 }); return; }
+  if (race.frozen) { Object.assign(inp, { throttle: 0, brake: 0, steer: 0, handbrake: true, pitch: 0, roll: 0 }); return; }
   const up = down('KeyW', 'ArrowUp') ? 1 : 0;
   const dn = down('KeyS', 'ArrowDown') ? 1 : 0;
   const left = down('KeyA', 'ArrowLeft') ? 1 : 0;
@@ -273,6 +404,16 @@ function resetCar(toSpawn) {
     const p = car.body.translation();
     car.reset({ x: p.x, y: map.heightAt(p.x, p.z) + rideHeight(spec) + 0.3, z: p.z }, car.yaw());
   }
+  chase.snap();
+}
+// R: back to the start of the line you're on (or last picked) and cancel the clock
+function restartLine() {
+  const i = timer.line ? map.lines.findIndex((l) => l.key === timer.line.key) : rideIdx;
+  const s = map.lines[i < 0 ? rideIdx : i].start;
+  if (timer.running) runMsg(`<div class="r-name">${esc(timer.line.name)}</div><div class="r-sub">Restarted</div>`, 1.2);
+  timer.cancel(); timer.jump();
+  car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
+  capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
   chase.snap();
 }
 
@@ -481,6 +622,7 @@ function frame(now) {
     const cp = car.body.translation();
     car.surfaceGrip = (map.gripAt ? map.gripAt(cp.x, cp.z) : 1) * weather.grip;   // rain, snow and storms are slippy
     car.step(STEP);
+    if (race.frozen) { const v = car.body.linvel(); car.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true); }   // parked on the grid
     mp.stepPhysics(STEP, car.body.translation());
     world.step();
     detectImpacts(pv, wasGrounded, airBefore);
@@ -494,7 +636,7 @@ function frame(now) {
   const p = car.body.translation();
   if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
   const edge = map.size / 2 - 3;
-  if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) resetCar(true);
+  if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) restartLine();
 
   // interpolate between physics steps for smooth motion
   const a = acc / STEP;
@@ -512,6 +654,8 @@ function frame(now) {
     wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15, horn: hornOn });
   effects(dt);
   timerFrame(dt);
+  race.update(carPos);
+  if (state === 'lines') ui.setHostBtn(race.canJoin ? `🏁 Join ${race.race.hn}'s race on ${race.line?.name ?? ''}` : race.canHost ? '🏁 Host a race on this line' : '');
   soundUpdate(dt);
   dust.update(dt, renderer.domElement.height / Q.pixelRatio);
   smoke.update(dt, renderer.domElement.height / Q.pixelRatio);
@@ -562,7 +706,7 @@ function orbitCamera(dt) {
 }
 
 // ---------------------------------------------------------------- lines picker: the camera flies along each line
-let lineIdx = 0, lineT = 0;
+let lineIdx = 0, lineT = 0, rideIdx = 0, ridden = false;
 const lcPos = new THREE.Vector3(), lcLook = new THREE.Vector3(), lcWantP = new THREE.Vector3(), lcWantL = new THREE.Vector3();
 function showLines(first = null) {
   // start on the line nearest the car (or a given one)
@@ -574,15 +718,17 @@ function showLines(first = null) {
   lcPos.copy(camera.position);
   camera.getWorldDirection(lcLook).multiplyScalar(30).add(camera.position);
   ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
-  ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
+  ui.setLineBoard(pickerHtml(map.lines[lineIdx]));
 }
 function lineStep(d) {
   lineIdx = (lineIdx + d + map.lines.length) % map.lines.length;
   lineT = 0;
   ui.setLine(map.lines[lineIdx], lineIdx, map.lines.length);
-  ui.setLineBoard(boardHtml(map.lines[lineIdx], 3));
+  ui.setLineBoard(pickerHtml(map.lines[lineIdx]));
 }
 function lineRide() {
+  race.leave();
+  rideIdx = lineIdx; ridden = true;
   const s = map.lines[lineIdx].start;
   car.reset({ x: s.x, y: map.heightAt(s.x, s.z) + rideHeight(spec) + 0.3, z: s.z }, s.heading);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
@@ -631,11 +777,14 @@ const ui = createUI({
     if (params.has('map')) { params.set('map', id); location.search = params.toString(); } else location.reload();
   },
   resume() { setState('playing'); },
-  freeDrive() { setState('playing'); },
   reset(toStart) { resetCar(toStart); setState('playing'); },
   garageStep: (d) => garageStep(d),
   lineStep: (d) => lineStep(d),
   lineRide: () => lineRide(),
+  hostRace() {
+    if (race.canJoin) { setState('playing'); race.join(); }
+    else if (race.canHost) { lineRide(); race.host(map.lines[lineIdx]); }
+  },
   garageSelect: () => garageSelect(),
   setting(k, v) {
     if (k === 'quality') {
@@ -694,7 +843,7 @@ function startGame(toLines = true) {
   mp.join(MAP_ID, me());
   flying = fly.active = false;
   startAudio();
-  hintPending = true;
+  hintPending = true; ridden = false;
   if (toLines) { showLines(0); setState('lines'); }
   else setState('playing');
 }
@@ -708,7 +857,7 @@ function onEscape() {
   if (state === 'playing') setState('paused');
   else if (state === 'paused') setState('playing');
   else if (state === 'garage' || state === 'settings-pause' || state === 'settings-menu') setState(returnTo);
-  else if (state === 'lines') setState('paused');
+  else if (state === 'lines') { if (ridden) setState('paused'); else { mp.leave(); setState('menu'); } }
   else if (state === 'maps') setState('menu');
   else if (state === 'name' && localStorage.getItem('rp-name')) setState('menu');
 }
@@ -755,4 +904,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+if (params.has('debug')) window.__rp = { race, ghost, weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

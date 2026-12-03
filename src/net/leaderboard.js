@@ -1,5 +1,5 @@
 // Line leaderboards: everyone's best time on every line of a map, updated live.
-// Online: Firebase at v1/times/{map}/{line}/{uid} = { n: name, t: ms, c: car }
+// Online: Firebase at v2/times/{map}/{line}/{uid} = { n: name, t: ms, c: car } (uid = your anonymous sign-in id)
 // Offline / ?net=local: kept in this browser (localStorage); other tabs see changes for testing.
 //
 // const lb = createLeaderboard(params)
@@ -36,19 +36,20 @@ export function createLeaderboard(params) {
 function onlineBoard() {
   let unsub = null;
   const lb = {
-    uid: myUid(), online: true,
+    uid: null, online: true,
     async watch(mapId, cb) {
       lb.unwatch();
       try {
-        const { F, db } = await getDb();
-        unsub = F.onValue(F.ref(db, `v1/times/${mapId}`), (snap) => cb(toBoards(snap.val())), () => {});
+        const { F, db, uid } = await getDb();
+        lb.uid = uid;
+        unsub = F.onValue(F.ref(db, `v2/times/${mapId}`), (snap) => cb(toBoards(snap.val())), () => {});
       } catch (e) { console.warn('leaderboard offline', e); }
     },
     unwatch() { unsub?.(); unsub = null; },
     async submit(mapId, line, run) {
       try {
         const { F, db } = await getDb();
-        const res = await F.runTransaction(F.ref(db, `v1/times/${mapId}/${line}/${lb.uid}`), (cur) =>
+        const res = await F.runTransaction(F.ref(db, `v2/times/${mapId}/${line}/${lb.uid}`), (cur) =>
           !cur || run.t < cur.t ? { n: run.n, t: Math.round(run.t), c: run.c } : undefined);
         return res.committed;
       } catch (e) { console.warn('could not save time', e); return false; }

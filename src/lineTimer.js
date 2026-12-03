@@ -60,18 +60,19 @@ export class LineTimer {
       // (one missed checkpoint is forgiven, e.g. after a wide landing)
       const C = r.line.checks, near = (c) => c && Math.hypot(p.x - c[0], p.z - c[2]) < r.line.info.W + 16;
       for (;;) {
-        if (near(C[r.next])) r.next++;
-        else if (near(C[r.next + 1])) { r.next += 2; r.missed++; }
+        // splits: run time (ms) at each checkpoint
+        if (near(C[r.next])) r.splits[r.next++] = r.t * 1000;
+        else if (near(C[r.next + 1])) { r.splits[r.next] = r.splits[r.next + 1] = r.t * 1000; r.next += 2; r.missed++; }
         else break;
       }
       // finished?
       const f = this.crossed(r.line.finish, prev, p);
       if (f !== null && (r.next >= C.length - 1 || !r.line.info.closed)) {
         if (r.next + 1 < C.length || r.missed + C.length - r.next > 1) return this.cancel('Missed part of the line');
-        const time = (r.t - dt * (1 - f)) * 1000;
+        const time = (r.t - dt * (1 - f)) * 1000, splits = r.splits;
         // on a lap the next lap starts straight away
-        this.run = r.line.info.closed ? { line: r.line, t: dt * (1 - f), next: 0, off: 0, missed: 0 } : null;
-        return { type: 'finish', line: r.line.info, time };
+        this.run = r.line.info.closed ? { line: r.line, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [] } : null;
+        return { type: 'finish', line: r.line.info, time, splits };
       }
       // wandered off?
       const a = r.next > 0 ? r.line.checks[r.next - 1] : [r.line.start.x, 0, r.line.start.z];
@@ -87,7 +88,7 @@ export class LineTimer {
       if (this.run && L.info.closed) continue;            // a lap is finished at its start, not restarted
       const f = this.crossed(L.start, prev, p);
       if (f === null) continue;
-      this.run = { line: L, t: dt * (1 - f), next: 0, off: 0, missed: 0 };
+      this.run = { line: L, t: dt * (1 - f), next: 0, off: 0, missed: 0, splits: [] };
       ev = { type: 'start', line: L.info };
       break;
     }
@@ -97,6 +98,8 @@ export class LineTimer {
   get running() { return !!this.run; }
   get time() { return this.run ? this.run.t * 1000 : 0; }
   get line() { return this.run?.line.info ?? null; }
+  // the latest checkpoint passed this run: { i, t (ms) } or null
+  get split() { const r = this.run; return r && r.next > 0 ? { i: r.next - 1, t: r.splits[r.next - 1] } : null; }
 }
 
 function segDist(p, a, b) {

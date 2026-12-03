@@ -1,0 +1,155 @@
+{
+  "rules": {
+    "v2": {
+      "lobbies": {
+        "$lobby": {
+          ".read": true,
+          "players": {
+            "$pid": {
+              ".write": "auth != null && auth.uid === $pid",
+              ".validate": "newData.hasChildren(['name', 'car']) && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('car').isString() && newData.child('car').val().length <= 12"
+            }
+          },
+          "state": {
+            "$pid": {
+              ".write": "auth != null && auth.uid === $pid",
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            }
+          },
+          "race": {
+            ".write": "auth != null && (!newData.exists() || newData.child('host').val() === auth.uid) && (!data.exists() || data.child('host').val() === auth.uid || data.child('at').val() < now - 900000)",
+            "id": {
+              ".validate": "newData.isString() && newData.val().length <= 12"
+            },
+            "host": {
+              ".validate": "newData.isString() && newData.val() === auth.uid"
+            },
+            "hn": {
+              ".validate": "newData.isString() && newData.val().length <= 16"
+            },
+            "line": {
+              ".validate": "newData.isString() && newData.val().length <= 32"
+            },
+            "at": {
+              ".validate": "newData.isNumber() && newData.val() < now + 60000"
+            },
+            "riders": {
+              "$pid": {
+                ".write": "auth != null && auth.uid === $pid",
+                ".validate": "newData.parent().parent().hasChild('id') && newData.hasChildren(['n', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12"
+              }
+            },
+            "results": {
+              "$pid": {
+                ".write": "auth != null && auth.uid === $pid",
+                ".validate": "newData.parent().parent().hasChild('id') && newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('t').isNumber() && newData.child('t').val() > 0"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "times": {
+        ".read": true,
+        "green": {
+          "meadow-flow": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 38000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "gap-run": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 43000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "ridge-line": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 46000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "the-gauntlet": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 38000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "send-it": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 35000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          }
+        },
+        "canyon": {
+          "hop-line": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 26000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "canyon-gap": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 24000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "mega-canyon": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 30000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "double-cross": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 38000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "canyon-floor": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 41000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          }
+        },
+        "snow": {
+          "valley-flow": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 38000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "forest-run": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 30000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "glacier-gap": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 33000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "avalanche": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 22000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          },
+          "big-mountain": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 29000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+            }
+          }
+        }
+      }
+    }
+  }
+}

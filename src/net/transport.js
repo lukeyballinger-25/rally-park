@@ -5,6 +5,10 @@
 // transport.join(mapId, me)  -> { lobby, n } and starts events
 // transport.send(stateString), transport.update(me), transport.leave()
 // events: onPlayer(pid, info), onState(pid, string), onLeave(pid)
+//
+// Races (one at a time per lobby): race = { id, host, hn, line, at (server ms), riders: {pid: {n, c}}, results: {pid: {n, t, c}} }
+// transport.now() server clock · raceHost(race) · raceRide(id, info) · raceUnride() · raceResult(id, r) · raceEnd()
+// event: onRace(race | null)
 
 import { FIREBASE_CONFIG, MAX_PLAYERS } from './config.js';
 import { getDb } from './firebase.js';
@@ -19,19 +23,30 @@ export function pickTransport(params) {
 }
 
 function firebaseTransport() {
-  let db, F, pid = newId(), base = null, unsubs = [], meRef, stateRef;
+  let db, F, pid = null, base = null, unsubs = [], meRef, stateRef, raceRef, riderRef, offset = 0, race = null;
   const t = {
     kind: 'online', pid,
-    onPlayer() {}, onState() {}, onLeave() {},
+    onPlayer() {}, onState() {}, onLeave() {}, onRace() {},
+    now: () => Date.now() + offset,
+    raceHost(r) { F.set(raceRef, r).catch(() => {}); F.onDisconnect(raceRef).remove(); },
+    raceRide(id, info) {
+      if (race?.id !== id) return;
+      riderRef = F.ref(db, `${base}/race/riders/${pid}`);
+      F.set(riderRef, info).catch(() => {}); F.onDisconnect(riderRef).remove();
+    },
+    raceUnride() { if (riderRef) { F.onDisconnect(riderRef).cancel(); F.remove(riderRef).catch(() => {}); riderRef = null; } },
+    raceResult(id, r) { if (race?.id === id) F.set(F.ref(db, `${base}/race/results/${pid}`), r).catch(() => {}); },
+    raceEnd() { if (raceRef) { F.onDisconnect(raceRef).cancel(); F.remove(raceRef).catch(() => {}); } },
     async join(mapId, me) {
-      if (!db) ({ F, db } = await timeout(getDb(), 10000, 'Loading'));
+      if (!db) ({ F, db, uid: pid } = await timeout(getDb(), 10000, 'Loading'));
+      t.pid = pid;                                   // your sign-in id: the rules only let you write your own entries
       // first lobby for this map with room in it
       let n = 1;
       for (; n < 50; n++) {
-        const snap = await timeout(F.get(F.ref(db, `v1/lobbies/${mapId}-${n}/players`)), 8000, 'Connecting');
+        const snap = await timeout(F.get(F.ref(db, `v2/lobbies/${mapId}-${n}/players`)), 8000, 'Connecting');
         if (snap.size < MAX_PLAYERS) break;
       }
-      base = `v1/lobbies/${mapId}-${n}`;
+      base = `v2/lobbies/${mapId}-${n}`;
       meRef = F.ref(db, `${base}/players/${pid}`);
       stateRef = F.ref(db, `${base}/state/${pid}`);
       await F.onDisconnect(meRef).remove();
@@ -45,13 +60,17 @@ function firebaseTransport() {
         F.onChildRemoved(players, each((k) => t.onLeave(k))),
         F.onChildAdded(states, each((k, v) => t.onState(k, v))),
         F.onChildChanged(states, each((k, v) => t.onState(k, v))),
+        F.onValue(F.ref(db, '.info/serverTimeOffset'), (s) => { offset = s.val() || 0; }),
+        F.onValue(raceRef = F.ref(db, `${base}/race`), (s) => { race = s.val(); t.onRace(race); }),
       ];
       return { lobby: `${mapId}-${n}`, n };
     },
     send(s) { if (stateRef) F.set(stateRef, s).catch(() => {}); },
     update(me) { if (meRef) F.update(meRef, { name: me.name, car: me.car }).catch(() => {}); },
     leave() {
+      if (race?.host === pid) t.raceEnd();
       unsubs.forEach((u) => u()); unsubs = [];
+      t.raceUnride(); race = null;
       if (meRef) { F.onDisconnect(meRef).cancel(); F.onDisconnect(stateRef).cancel(); F.remove(meRef); F.remove(stateRef); }
       meRef = stateRef = null;
     },
@@ -60,11 +79,28 @@ function firebaseTransport() {
 }
 
 function localTransport() {
-  let ch = null, me = null;
+  let ch = null, me = null, race = null;
   const pid = newId();
+  const copy = () => race && JSON.parse(JSON.stringify(race));
+  // race changes are applied here and posted to the other tabs, which apply them the same way
+  const apply = (m) => {
+    if (m.type === 'race') race = m.r;
+    else if (m.type === 'raceEnd') race = null;
+    else if (!race || race.id !== m.id) return;
+    else if (m.type === 'rider') { race.riders = race.riders || {}; if (m.info) race.riders[m.pid] = m.info; else delete race.riders[m.pid]; }
+    else if (m.type === 'result') { race.results = race.results || {}; race.results[m.pid] = m.r; }
+    t.onRace(copy());
+  };
+  const post = (m) => { ch?.postMessage(m); apply(m); };
   const t = {
     kind: 'local', pid,
-    onPlayer() {}, onState() {}, onLeave() {},
+    onPlayer() {}, onState() {}, onLeave() {}, onRace() {},
+    now: () => Date.now(),
+    raceHost(r) { post({ type: 'race', r }); },
+    raceRide(id, info) { post({ type: 'rider', id, pid, info }); },
+    raceUnride() { if (race?.riders?.[pid]) post({ type: 'rider', id: race.id, pid, info: null }); },
+    raceResult(id, r) { post({ type: 'result', id, pid, r }); },
+    raceEnd() { post({ type: 'raceEnd' }); },
     async join(mapId, info) {
       me = info;
       ch = new BroadcastChannel(`rp-${mapId}`);
@@ -72,7 +108,9 @@ function localTransport() {
         if (m.pid === pid) return;
         if (m.type === 'hello' || m.type === 'info') { t.onPlayer(m.pid, m.info); if (m.type === 'hello') ch.postMessage({ type: 'info', pid, info: me }); }
         else if (m.type === 'state') t.onState(m.pid, m.s);
-        else if (m.type === 'bye') t.onLeave(m.pid);
+        else if (m.type === 'bye') { t.onLeave(m.pid); if (race?.host === m.pid) apply({ type: 'raceEnd' }); else if (race?.riders?.[m.pid]) apply({ type: 'rider', id: race.id, pid: m.pid, info: null }); }
+        else if (m.type.startsWith('race') || m.type === 'rider' || m.type === 'result') apply(m);
+        if (m.type === 'hello' && race) ch.postMessage({ type: 'race', r: race });
       };
       addEventListener('pagehide', () => ch?.postMessage({ type: 'bye', pid }));
       ch.postMessage({ type: 'hello', pid, info: me });
@@ -80,7 +118,7 @@ function localTransport() {
     },
     send(s) { ch?.postMessage({ type: 'state', pid, s }); },
     update(info) { me = info; ch?.postMessage({ type: 'info', pid, info }); },
-    leave() { ch?.postMessage({ type: 'bye', pid }); ch?.close(); ch = null; },
+    leave() { ch?.postMessage({ type: 'bye', pid }); ch?.close(); ch = null; race = null; },
   };
   return t;
 }
