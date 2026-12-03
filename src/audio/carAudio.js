@@ -163,6 +163,22 @@ export class CarAudio {
   // your horn (held while the key is down)
   horn(on) { if (this.ready) { if (!this.hornNode) this.hornNode = new Horn(this.ctx, this.master, this.hornId); this.hornNode.set(on); } }
   // a horn for another player's car
+  // bright bell notes: one for a letter, a rising run when the word's done, pops for fireworks
+  chime(kind = 'letter') {
+    if (!this.ready) return;
+    const ctx = this.ctx, t0 = ctx.currentTime;
+    const note = (f, at, len = 0.6, vol = 0.22, type = 'sine') => {
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2.01;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, at + len);
+      o.connect(g); o2.connect(g); g.connect(this.master);
+      o.start(at); o2.start(at); o.stop(at + len + 0.05); o2.stop(at + len + 0.05);
+    };
+    if (kind === 'letter') { note(988, t0, 0.35); note(1319, t0 + 0.09, 0.6); }
+    else if (kind === 'word') [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, t0 + i * 0.11, 0.9, 0.2, 'triangle'));
+    else if (kind === 'pop') this.oneShot(this.thumpBuf, 0.25, 1.6 + Math.random() * 0.6);
+  }
+
   makeHorn(id) { return this.ready ? new Horn(this.ctx, this.master, id) : null; }
 
   land(strength, at) { if (this.ready) this.oneShot(this.thumpBuf, Math.min(1, 0.25 + strength) * 0.9, 0.9 + Math.random() * 0.2, at); }

@@ -210,7 +210,7 @@ function makeTerrainMaterial() {
   return mat;
 }
 
-function makePine(far = false) {
+export function makePine(far = false) {
   const rng = makeRng(41);
   const parts = [colorGeo(new THREE.CylinderGeometry(0.22, 0.34, 3.2, far ? 4 : 7).translate(0, 1.6, 0), 0x4a3423, rng)];
   const tiers = far ? [[2.8, 5.4, 5.0], [1.8, 5.2, 8.4]] : [[2.9, 4.2, 4.2], [2.3, 3.8, 6.6], [1.6, 3.4, 8.8], [0.9, 2.6, 10.6]];
@@ -218,7 +218,7 @@ function makePine(far = false) {
   return mergeGeometries(parts);
 }
 
-function makeBroadleaf(far = false) {
+export function makeBroadleaf(far = false) {
   const rng = makeRng(42);
   const parts = [colorGeo(new THREE.CylinderGeometry(0.25, 0.4, 4.4, far ? 4 : 7).translate(0, 2.2, 0), 0x51392a, rng)];
   const blobs = [[2.8, 0, 6.0, 0, 0x4f7a32], [2.1, 1.6, 5.2, 0.6, 0x5a8638], [2.0, -1.3, 5.4, -0.9, 0x46712d], [1.8, 0.2, 7.6, -0.4, 0x5d8a3a]];

@@ -9,6 +9,7 @@
 // Races (one at a time per lobby): race = { id, host, hn, line, at (server ms), riders: {pid: {n, c}}, results: {pid: {n, t, c}} }
 // transport.now() server clock · raceHost(race) · raceRide(id, info) · raceUnride() · raceResult(id, r) · raceEnd()
 // event: onRace(race | null)
+// transport.say(text) tells the lobby something (e.g. "spelled DRIFT!") -> onSay(pid, text)
 
 import { FIREBASE_CONFIG, MAX_PLAYERS } from './config.js';
 import { getDb } from './firebase.js';
@@ -26,8 +27,9 @@ function firebaseTransport() {
   let db, F, pid = null, base = null, unsubs = [], meRef, stateRef, raceRef, riderRef, offset = 0, race = null;
   const t = {
     kind: 'online', pid,
-    onPlayer() {}, onState() {}, onLeave() {}, onRace() {},
+    onPlayer() {}, onState() {}, onLeave() {}, onRace() {}, onSay() {},
     now: () => Date.now() + offset,
+    say(m) { if (base) F.set(F.ref(db, `${base}/feed/${pid}`), { m: String(m).slice(0, 60), t: F.serverTimestamp() }).catch(() => {}); },
     raceHost(r) { F.set(raceRef, r).catch(() => {}); F.onDisconnect(raceRef).remove(); },
     raceRide(id, info) {
       if (race?.id !== id) return;
@@ -62,6 +64,11 @@ function firebaseTransport() {
         F.onChildChanged(states, each((k, v) => t.onState(k, v))),
         F.onValue(F.ref(db, '.info/serverTimeOffset'), (s) => { offset = s.val() || 0; }),
         F.onValue(raceRef = F.ref(db, `${base}/race`), (s) => { race = s.val(); t.onRace(race); }),
+        // shout-outs: only fresh ones (not whatever was said before we joined)
+        ...['onChildAdded', 'onChildChanged'].map((ev) => F[ev](F.ref(db, `${base}/feed`), (s) => {
+          const v = s.val();
+          if (s.key !== pid && v && typeof v.m === 'string' && t.now() - (v.t || 0) < 15000) t.onSay(s.key, v.m);
+        })),
       ];
       return { lobby: `${mapId}-${n}`, n };
     },
@@ -94,8 +101,9 @@ function localTransport() {
   const post = (m) => { ch?.postMessage(m); apply(m); };
   const t = {
     kind: 'local', pid,
-    onPlayer() {}, onState() {}, onLeave() {}, onRace() {},
+    onPlayer() {}, onState() {}, onLeave() {}, onRace() {}, onSay() {},
     now: () => Date.now(),
+    say(m) { ch?.postMessage({ type: 'say', pid, m: String(m).slice(0, 60) }); },
     raceHost(r) { post({ type: 'race', r }); },
     raceRide(id, info) { post({ type: 'rider', id, pid, info }); },
     raceUnride() { if (race?.riders?.[pid]) post({ type: 'rider', id: race.id, pid, info: null }); },
@@ -109,6 +117,7 @@ function localTransport() {
         if (m.type === 'hello' || m.type === 'info') { t.onPlayer(m.pid, m.info); if (m.type === 'hello') ch.postMessage({ type: 'info', pid, info: me }); }
         else if (m.type === 'state') t.onState(m.pid, m.s);
         else if (m.type === 'bye') { t.onLeave(m.pid); if (race?.host === m.pid) apply({ type: 'raceEnd' }); else if (race?.riders?.[m.pid]) apply({ type: 'rider', id: race.id, pid: m.pid, info: null }); }
+        else if (m.type === 'say') t.onSay(m.pid, m.m);
         else if (m.type.startsWith('race') || m.type === 'rider' || m.type === 'result') apply(m);
         if (m.type === 'hello' && race) ch.postMessage({ type: 'race', r: race });
       };

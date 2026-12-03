@@ -133,6 +133,32 @@ export function rockTexture(size = 512) {
   return toTexture(c);
 }
 
+// smooth skatepark concrete: pale grey, fine speckle, a few darker stains and tyre marks
+export function concreteTexture(size = 512) {
+  const P = 6;
+  const c = paint(size, (u, v) => {
+    const n = fbm(u * P * 4, v * P * 4, 3, 71, P * 4) * 0.5 + 0.5;
+    const m = fbm(u * 2, v * 2, 3, 72, 2) * 0.5 + 0.5;
+    const g = 168 + n * 26 - Math.max(0, m - 0.62) * 70;
+    return [g, g * 0.99, g * 0.965];
+  });
+  const ctx = c.getContext('2d');
+  const rng = makeRng(17);
+  for (let i = 0; i < 2600; i++) {
+    const x = rng() * size, y = rng() * size, g = 120 + rng() * 110;
+    ctx.fillStyle = `rgba(${g},${g},${g - 6},${0.35 + rng() * 0.4})`;
+    wrapDraw(size, x, y, (px, py) => ctx.fillRect(px, py, 1 + rng() * 1.5, 1 + rng() * 1.5));
+  }
+  // faint rubber arcs
+  ctx.lineWidth = 6;
+  for (let i = 0; i < 5; i++) {
+    const x = rng() * size, y = rng() * size, r = 60 + rng() * 140, a = rng() * 6.3;
+    ctx.strokeStyle = `rgba(40,40,40,${0.05 + rng() * 0.05})`;
+    wrapDraw(size, x, y, (px, py) => { ctx.beginPath(); ctx.arc(px, py, r, a, a + 0.8 + rng()); ctx.stroke(); });
+  }
+  return toTexture(c);
+}
+
 export function woodTexture(size = 512) {
   const c = canvas(size);
   const ctx = c.getContext('2d');

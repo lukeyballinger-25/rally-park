@@ -8,6 +8,7 @@ export const MAPS = [
   { id: 'green', name: 'Green Field', desc: '5 long lines: huge gaps, step-ups, hips and a mesa drop', available: true },
   { id: 'canyon', name: 'Canyon Jump', desc: '5 long lines: huge canyon gaps, a mesa launch and the riverbed', available: true },
   { id: 'snow', name: 'Snow Mountain', desc: '5 long lines: shelf drops, crevasses and huge gaps', available: true },
+  { id: 'park', name: 'Skate Park', desc: 'Free drive: bowls, a half-pipe and two mega ramps. Find today\'s hidden letters', available: true },
 ];
 
 export function createUI(on) {
@@ -68,6 +69,7 @@ export function createUI(on) {
             <div class="thumb" data-thumb="${m.id}">${m.available ? '' : '<span>Soon</span>'}</div>
             <div class="mc-name">${esc(m.name)}</div>
             <div class="mc-desc muted">${esc(m.desc)}</div>
+            <div class="mc-badge" data-badge="${m.id}"></div>
           </button>`).join('')}
         </div>
       </div>
@@ -175,6 +177,7 @@ export function createUI(on) {
     setCarName(n) { menuEl.querySelector('#m-car').textContent = n; pauseEl.querySelector('#p-car-v').textContent = n; },
     setMapName() {},
     setLobby(t) { pauseEl.querySelector('#p-lobby').textContent = t; },
+    setMapBadge(id, text) { const b = mapsEl.querySelector(`[data-badge="${id}"]`); if (b) b.textContent = text; },
     setMapThumb(id, url) { const t = mapsEl.querySelector(`[data-thumb="${id}"]`); if (t) t.style.backgroundImage = `url(${url})`; },
     setSettings({ quality, sound, fps, note }) {
       const mark = (id, v) => setEl.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));

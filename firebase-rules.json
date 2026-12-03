@@ -48,6 +48,12 @@
             "$other": {
               ".validate": false
             }
+          },
+          "feed": {
+            "$pid": {
+              ".write": "auth != null && auth.uid === $pid",
+              ".validate": "newData.hasChildren(['m', 't']) && newData.child('m').isString() && newData.child('m').val().length <= 60 && newData.child('t').isNumber()"
+            }
           }
         }
       },

@@ -17,6 +17,7 @@ import { LineTimer, fmtTime } from './lineTimer.js';
 import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { Race } from './race.js';
+import { Letters, Sparks, wordStatus } from './letters.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -198,6 +199,15 @@ function timerFrame(dt) {
 }
 const me = () => ({ name: localStorage.getItem('rp-name') || 'Player', car: VEHICLES[vehicleIdx].id });
 const carIcon = (c) => { const v = VEHICLES.find((x) => x.id === c); return v ? `<img class="b-car" src="assets/cars/${v.id}.png" alt="" title="${v.name}">` : '<span class="b-car"></span>'; };
+
+// ---------------------------------------------------------------- daily letters (free-drive map)
+const sparks = new Sparks(scene);
+const letters = map.letterSpots ? new Letters(scene, map.letterSpots, {
+  audio,
+  fireworks: () => sparks.show(carPos),
+  sparkle: (p) => sparks.burst(p, 60, 7, 0.12),
+  say: (m) => mp.say(m),
+}) : null;
 
 // ---------------------------------------------------------------- lobby races
 const race = new Race(mp, {
@@ -408,6 +418,7 @@ function resetCar(toSpawn) {
 }
 // R: back to the start of the line you're on (or last picked) and cancel the clock
 function restartLine() {
+  if (!map.lines.length) { resetCar(false); return; }       // free-drive map: just put the car back on its wheels
   const i = timer.line ? map.lines.findIndex((l) => l.key === timer.line.key) : rideIdx;
   const s = map.lines[i < 0 ? rideIdx : i].start;
   if (timer.running) runMsg(`<div class="r-name">${esc(timer.line.name)}</div><div class="r-sub">Restarted</div>`, 1.2);
@@ -487,6 +498,7 @@ function effects(dt) {
     if (!v.wheelIsInContact(i)) continue;
     const p = v.wheelContactPoint(i);
     if (!p) continue;
+    if (map.cleanAt?.(p.x, p.z)) continue;          // no dust off concrete
     const dirty = map.dirtAt(p.x, p.z);
     const rate = (speed > 5 ? speed * 0.25 : 0) + (slide && speed > 3 ? 6 : 0) + (car.input.throttle && speed < 8 ? 3 : 0);
     const n = rate * dt * (0.2 + dirty * 0.8) * (i >= 2 ? 1.6 : 0.6);
@@ -524,7 +536,7 @@ function effects(dt) {
   // landing puff + air time callout
   if (car.grounded > 0 && wasAir > 0.6) {
     const p = car.body.translation();
-    for (let k = 0; k < 26; k++) {
+    for (let k = 0; k < (map.cleanAt?.(p.x, p.z) ? 0 : 26); k++) {
       const a = Math.random() * Math.PI * 2;
       dust.emit(p.x + Math.cos(a) * 1.5, map.heightAt(p.x, p.z) + 0.2, p.z + Math.sin(a) * 1.8,
         Math.cos(a) * 4 + lv.x * 0.2, 0.5 + Math.random(), Math.sin(a) * 4 + lv.z * 0.2, 1.8, 1.8);
@@ -636,7 +648,7 @@ function frame(now) {
   const p = car.body.translation();
   if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
   const edge = map.size / 2 - 3;
-  if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) restartLine();
+  if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) { if (map.lines.length) restartLine(); else resetCar(true); }
 
   // interpolate between physics steps for smooth motion
   const a = acc / STEP;
@@ -653,6 +665,8 @@ function frame(now) {
   mp.sendLocal(dt, { pos: carPos, quat: carQuat, vel: car.body.linvel(), wy: car.body.angvel().y, steer: car.steerAngle ?? 0,
     wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15, horn: hornOn });
   effects(dt);
+  if (letters && state === 'playing' && !flying) letters.update(dt, carPos);
+  sparks.update(dt, () => audio.chime('pop'));
   timerFrame(dt);
   race.update(carPos);
   if (state === 'lines') ui.setHostBtn(race.canJoin ? `🏁 Join ${race.race.hn}'s race on ${race.line?.name ?? ''}` : race.canHost ? '🏁 Host a race on this line' : '');
@@ -693,6 +707,11 @@ var state = 'menu';
 const MENU_STATES = new Set(['name', 'menu', 'maps', 'settings-menu']);
 let returnTo = 'menu';                      // where garage / settings go back to
 const hintEl = document.getElementById('hint');
+if (map.freeride) {
+  document.body.classList.add('freeride');
+  // no lines here: R just rights the car, and the hint talks about the letters instead
+  hintEl.innerHTML = hintEl.innerHTML.replace('restart line', 'reset').replace(/Ride through[^<]*$/, 'Find the hidden letters around the park to spell today\'s word');
+}
 let hintTimer = 0;
 const garage = createGarage(renderer, envMap, VEHICLES);
 let garageIdx = vehicleIdx;
@@ -844,7 +863,8 @@ function startGame(toLines = true) {
   flying = fly.active = false;
   startAudio();
   hintPending = true; ridden = false;
-  if (toLines) { showLines(0); setState('lines'); }
+  document.getElementById('p-line').hidden = !map.lines.length;
+  if (toLines && map.lines.length) { showLines(0); setState('lines'); }
   else setState('playing');
 }
 function showHint() {
@@ -877,6 +897,8 @@ function setState(s) {
 
 // map pictures for the map picker (saved images, so every map shows one)
 for (const id of Object.keys(MAP_DEFS)) ui.setMapThumb(id, `assets/thumbs/${id}.jpg`);
+// the free-drive map's card shows how today's word is going
+{ const w = wordStatus(); ui.setMapBadge('park', w.found >= w.total ? `✓ Today's word found${w.streak ? ` · 🔥 ${w.streak}` : ''}` : `Today's word: ${w.found}/${w.total} letters${w.streak ? ` · 🔥 ${w.streak}` : ''}`); }
 // dev helper: renders the map's thumbnail view (used to make those images)
 function renderThumb() {
   camera.position.set(...map.thumbView.pos); camera.lookAt(...map.thumbView.look); camera.fov = 50; camera.updateProjectionMatrix();
@@ -904,4 +926,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-if (params.has('debug')) window.__rp = { race, ghost, weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+if (params.has('debug')) window.__rp = { letters, sparks, race, ghost, weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

@@ -29,6 +29,7 @@ export class Multiplayer {
     this.t.onState = (pid, s) => this.playerState(pid, s);
     this.t.onLeave = (pid) => this.remove(pid, true);
     this.t.onRace = (r) => this.onRace(r);
+    this.t.onSay = (pid, m) => { const p = this.remotes.get(pid); if (p) this.toast(`🎉 ${p.info.name} ${m}`); };
     this.onRace = () => {};
   }
 
@@ -65,6 +66,7 @@ export class Multiplayer {
   }
 
   updateMe(me) { if (this.joined) this.t.update(me); }
+  say(text) { if (this.joined) this.t.say(text); }
 
   // ---------------------------------------------------------------- incoming
   playerInfo(pid, info) {
