@@ -235,12 +235,13 @@ export class Multiplayer {
     ].join(','));
   }
 
-  toast(text) {
+  toast(text, secs = 2.8) {
     const el = document.createElement('div');
     el.textContent = text;
     this.toastEl.appendChild(el);
-    setTimeout(() => el.classList.add('out'), 2600);
-    setTimeout(() => el.remove(), 3200);
+    while (this.toastEl.children.length > 4) this.toastEl.firstChild.remove();     // never a wall of messages
+    setTimeout(() => el.classList.add('out'), secs * 1000);
+    setTimeout(() => el.remove(), secs * 1000 + 600);
   }
 }
 

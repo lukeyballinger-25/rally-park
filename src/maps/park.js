@@ -11,7 +11,7 @@ import { makePine, makeBroadleaf } from './greenField.js';
 const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
 
 export const PARK_ENV = {
-  fog: 0xb4cbe0, sky: { turbidity: 2.4, rayleigh: 2.0 }, hemiSky: 0xd3e5ff, hemiGround: 0x5e5a48,
+  fog: 0xc2d3e3, sky: { turbidity: 2.4, rayleigh: 2.0 }, hemiSky: 0xd3e5ff, hemiGround: 0x5e5a48,
   ground: 0x55603c, dust: 0xa88563, sunElevation: 42,
 };
 
@@ -197,7 +197,7 @@ function makeParkMaterial() {
         float flatK = smoothstep(0.85, 0.97, vWN.y);
         vec2 jg = abs(fract(vXZ / 4.0) - 0.5) * 4.0;
         float joint = smoothstep(1.94, 1.985, max(jg.x, jg.y)) * flatK;
-        vec3 concC = mix(texture2D(tConc, vXZ * 0.125).rgb, texture2D(tConc, vXZ * 0.023 + 0.3).rgb, 0.3) * (1.0 - joint * 0.35);
+        vec3 concC = mix(texture2D(tConc, vXZ * 0.125).rgb, texture2D(tConc, vXZ * 0.023 + 0.3).rgb, 0.3) * (1.0 - joint * 0.35) * 0.8;
         col = mix(col, concC, smoothstep(0.5, 0.9, vSplat.y));
         col = mix(col, vec3(0.42, 0.47, 0.55), smoothstep(1.4, 1.8, vSplat.y));   // metal coping
         diffuseColor.rgb *= col;

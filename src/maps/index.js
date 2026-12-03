@@ -5,7 +5,7 @@ import { buildSnowMountain, SNOW_ENV } from './snow.js';
 import { buildPark, PARK_ENV } from './park.js';
 
 export const GREEN_ENV = {
-  fog: 0xaec6df, sky: { turbidity: 2.2, rayleigh: 2.2 }, hemiSky: 0xcfe3ff, hemiGround: 0x5b5236,
+  fog: 0xc2d3e3, sky: { turbidity: 2.2, rayleigh: 2.2 }, hemiSky: 0xcfe3ff, hemiGround: 0x5b5236,
   ground: 0x4d5a34, dust: 0xa88563, sunElevation: 38,
 };
 

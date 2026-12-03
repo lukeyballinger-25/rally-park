@@ -43,7 +43,7 @@ function onlineBoard() {
         const { F, db, uid } = await getDb();
         lb.uid = uid;
         unsub = F.onValue(F.ref(db, `v2/times/${mapId}`), (snap) => cb(toBoards(snap.val())), () => {});
-      } catch (e) { console.warn('leaderboard offline', e); }
+      } catch (e) { console.warn('leaderboard offline', e); lb.online = false; }
     },
     unwatch() { unsub?.(); unsub = null; },
     async submit(mapId, line, run) {

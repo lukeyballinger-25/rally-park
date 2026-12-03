@@ -179,7 +179,7 @@ function timerFrame(dt) {
   if (timer.running) {
     const best = myBest(timer.line.key);
     const L = timer.line, m = medalOf(L, timer.time);
-    const target = m >= 0 ? `<div class="r-sub">${MEDAL[m][0]} ${fmtTime(L.medals[m])}</div>` : '';
+    const target = m >= 0 ? `<div class="r-target">${MEDAL[m][0]} ${fmtTime(L.medals[m])}</div>` : '';
     // split: ahead (green) or behind (red) your best at the last checkpoint
     const sp = timer.split, ref = sp && ghost.best?.s?.[sp.i];
     const split = ref != null ? `<div class="r-split ${sp.t <= ref ? 'good' : 'bad'}">${sp.t <= ref ? '−' : '+'}${((Math.abs(sp.t - ref)) / 1000).toFixed(2)}</div>` : '';
@@ -192,7 +192,7 @@ function timerFrame(dt) {
   const show = state === 'playing' && (timer.running || now < boardUntil || tab);
   if (tab && !timer.running && now > boardUntil) { const l = nearestLine(); if (l !== boardLine) { boardLine = l; boardDirty = true; } }
   if (show && boardDirty && boardLine) {
-    boardEl.innerHTML = `<div class="b-head">${esc(boardLine.name)}<small>${lb.online ? 'live' : 'this device'}</small></div>${boardHtml(boardLine)}`;
+    boardEl.innerHTML = `<div class="b-head">${esc(boardLine.name)}<small>${lb.online ? 'live' : 'saved on this device'}</small></div>${boardHtml(boardLine)}`;
     boardDirty = false;
   }
   boardEl.classList.toggle('show', show && !!boardLine);
@@ -618,7 +618,7 @@ const gearEl = document.getElementById('gear'), rpmEl = document.getElementById(
 const STEP = 1 / 60;
 let acc = 0, last = performance.now();
 const fpsEl = document.getElementById('fps'), kmhEl = document.getElementById('kmh');
-let frames = 0, fpsT = 0;
+let frames = 0, fpsT = 0, slowT = 0, stuckT = 0, stuckTipAt = 0;
 
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -650,6 +650,13 @@ function frame(now) {
   // auto-recover: stuck upside down, fell off the world, or left the map
   const p = car.body.translation();
   if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
+  // beached on something (wheels off the ground, not moving): remind them R gets them out
+  if (state === 'playing' && !flying && Math.abs(car.speed) < 0.6 && car.grounded < 3 && car.airTime === 0 && car.upsideDownTime === 0) stuckT += dt; else stuckT = 0;
+  if (stuckT > 2.5 && performance.now() > stuckTipAt) {
+    stuckTipAt = performance.now() + 12000;
+    camLabel.textContent = map.lines.length ? 'Stuck? Press R' : 'Stuck? Press R to reset';
+    camLabel.classList.add('show'); clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 2500);
+  }
   const edge = map.size / 2 - 3;
   if (p.y < map.heightAt(p.x, p.z) - 15 || Math.abs(p.x) > edge || Math.abs(p.z) > edge) { if (map.lines.length) restartLine(); else resetCar(true); }
 
@@ -694,15 +701,31 @@ function frame(now) {
 
   kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
   frames++; fpsT += dt;
-  if (fpsT >= 0.5) { fpsEl.textContent = `${Math.round(frames / fpsT)} fps`; frames = 0; fpsT = 0; }
+  if (fpsT >= 0.5) {
+    const fps = frames / fpsT;
+    fpsEl.textContent = `${Math.round(fps)} fps`; frames = 0; fpsT = 0;
+    // running slowly on High graphics? suggest Low, once
+    if (state === 'playing' && quality === 'high' && !localStorage.getItem('rp-slow-tip')) {
+      slowT = fps < 28 ? slowT + 0.5 : Math.max(0, slowT - 0.5);
+      if (slowT >= 8) { localStorage.setItem('rp-slow-tip', '1'); mp.toast('Running slow? Try Graphics: Low in Settings (Esc)', 7); }
+    }
+  }
 }
 requestAnimationFrame((t) => { last = t; frame(t); });
 
+// menus and HUD scale with the window: 1 at 1366 x 768, bigger on big screens, a bit smaller on small ones
+const uiScale = () => document.documentElement.style.setProperty('--ui', Math.min(1.6, Math.max(0.78, Math.min(innerWidth / 1366, innerHeight / 768))).toFixed(3));
+uiScale();
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  uiScale();
 });
+// switching tab or window mid-drive pauses the game, so you don't come back to a crash
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') setState('paused'); });
+// phones and tablets: say it needs a keyboard
+if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) document.getElementById('touchnote').hidden = false;
 
 // ---------------------------------------------------------------- menus
 // states: name → menu → maps → playing ⇄ paused.  garage + settings open from menu or pause.
@@ -713,7 +736,9 @@ const hintEl = document.getElementById('hint');
 if (map.freeride) {
   document.body.classList.add('freeride');
   // no lines here: R just rights the car, and the hint talks about the letters instead
-  hintEl.innerHTML = hintEl.innerHTML.replace('restart line', 'reset').replace(/Ride through[^<]*$/, 'Find the hidden letters around the park to spell today\'s word');
+  hintEl.innerHTML = `<b>W A S D</b> drive · <b>Space</b> handbrake · in the air <b>W/S</b> flip <b>A/D</b> roll<br />
+    <b>Drag</b> look around · <b>E</b> horn · <b>R</b> reset · <b>C</b> camera · <b>M</b> mute · <b>Esc</b> pause · <b>H</b> help<br />
+    Find the hidden letters around the park to spell today's word`;
 }
 let hintTimer = 0;
 const garage = createGarage(renderer, envMap, VEHICLES);
@@ -867,6 +892,7 @@ function startGame(toLines = true) {
   startAudio();
   hintPending = true; ridden = false;
   document.getElementById('p-line').hidden = !map.lines.length;
+  ui.setFreeride(!!map.freeride);
   if (toLines && map.lines.length) { showLines(0); setState('lines'); }
   else setState('playing');
 }

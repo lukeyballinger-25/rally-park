@@ -124,9 +124,16 @@ export function createUI(on) {
           <button class="btn" id="p-line">Line</button>
           <button class="btn" id="p-menu">Main menu</button>
         </div>
+        <div class="controls" id="p-keys"></div>
         <div class="keyhint"><kbd>Esc</kbd> back to driving</div>
       </div>
     </div>`));
+  const keyList = (freeride) => [
+    ['W A S D', 'drive'], ['Space', 'handbrake'], ['W S / A D', 'flip / roll in the air'],
+    ['R', freeride ? 'reset the car' : 'restart the line'], ['E', 'horn'], ['C', 'camera'], ['Drag', 'look around'],
+    ...(freeride ? [] : [['Tab', 'line times'], ['G', 'ghost on / off']]), ['M', 'mute'],
+  ].map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
+  pauseEl.querySelector('#p-keys').innerHTML = keyList(false);
   pauseEl.querySelector('#p-car').onclick = () => on.go('garage');
   pauseEl.querySelector('#p-line').onclick = () => on.go('lines');
   pauseEl.querySelector('#p-menu').onclick = () => on.go('menu');
@@ -176,6 +183,7 @@ export function createUI(on) {
     setName(n) { menuEl.querySelector('#m-name-v').textContent = n; nameInput.value = n; },
     setCarName(n) { menuEl.querySelector('#m-car').textContent = n; pauseEl.querySelector('#p-car-v').textContent = n; },
     setMapName() {},
+    setFreeride(on) { pauseEl.querySelector('#p-keys').innerHTML = keyList(on); },
     setLobby(t) { pauseEl.querySelector('#p-lobby').textContent = t; },
     setMapBadge(id, text) { const b = mapsEl.querySelector(`[data-badge="${id}"]`); if (b) b.textContent = text; },
     setMapThumb(id, url) { const t = mapsEl.querySelector(`[data-thumb="${id}"]`); if (t) t.style.backgroundImage = `url(${url})`; },
@@ -192,7 +200,8 @@ export function createUI(on) {
       linesEl.querySelector('#l-count').textContent = `${i + 1} / ${n}`;
       linesEl.querySelector('#l-facts').innerHTML =
         `<div><b>${line.length >= 1000 ? (line.length / 1000).toFixed(1) + ' km' : line.length + ' m'}</b><span>${line.closed ? 'lap' : 'length'}</span></div><div><b>${line.jumps}</b><span>jumps</span></div>`;
-      linesEl.querySelector('#l-cars').innerHTML = line.carNames ? `<span class="eyebrow">Recommended cars</span> ${line.carNames.slice(0, 4).join(' · ')}` : `<span class="eyebrow">Recommended cars</span> any car`;
+      const cars = line.carNames ? line.carNames.slice(0, 4).join(' · ') + (line.carNames.length > 4 ? ` +${line.carNames.length - 4} more` : '') : 'Any car';
+      linesEl.querySelector('#l-cars').innerHTML = `<div class="eyebrow">Recommended cars</div><div>${esc(cars)}</div>`;
     },
     setHostBtn(text) { const b = linesEl.querySelector('#l-race'); if (b.textContent !== text) b.textContent = text; b.hidden = !text; },
     setLineBoard(html) { linesEl.querySelector('#l-board').innerHTML = html; },

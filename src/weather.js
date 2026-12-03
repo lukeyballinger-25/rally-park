@@ -192,7 +192,7 @@ export class Weather {
     this.hemi.color.copy(B.hemiSky).lerp(new THREE.Color(0x9fb6ff), N * 0.85);
     this.hemi.groundColor.copy(B.hemiGround).lerp(new THREE.Color(0x4a5878), N * 0.6);
     // fog colour only (never the distance): sky haze at night, weather tint
-    const fogC = B.fog.clone().lerp(new THREE.Color(0x3b4d78), N * 0.85);
+    const fogC = B.fog.clone().lerp(new THREE.Color(0x1f2a48), N * 0.9);
     if (T.tint) fogC.lerp(new THREE.Color(T.tint).lerp(new THREE.Color(0x2c3650), N * 0.7), A * 0.75);
     this.fog.color.copy(fogC);
     const su = this.sky.material.uniforms;
