@@ -109,7 +109,7 @@ export function makeLine(def, size) {
 // Builds a line path like a turtle: straights, smooth turns, and jump sequences (Seq profiles)
 // laid along straights. ops: { s: metres } | { t: degrees (+ = right), r: radius } |
 // { j: profile, hip: degrees, r } (hip: the path starts turning at the last landing edge) |
-// { toR: metres } (straight on until that close to the map centre).
+// { toR: metres } (straight on until that close to the map centre) | { toZ: z } (straight on to that z).
 // Returns { pts, features } ready for a line def.
 export function turtle(x, z, heading, ops) {
   const pts = [[x, z]], features = [];
@@ -128,6 +128,7 @@ export function turtle(x, z, heading, ops) {
   for (const op of ops) {
     if (op.s) step(op.s);
     else if (op.toR) { let n = 0; while (Math.hypot(x, z) > op.toR && n++ < 500) step(2); }   // straight on until this close to the map centre
+    else if (op.toZ !== undefined) { let n = 0; while ((op.toZ - z) * Math.cos(h) > 1 && n++ < 1000) step(1); }   // straight on until z reaches this
     else if (op.t) turn(op.t, op.r ?? 80);
     else if (op.j) {
       features.push({ at: s, p: op.j });

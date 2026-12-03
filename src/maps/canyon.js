@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, WOOD_RAMPS, canyonX, halfWidth, depthAt } from './canyonLayout.js';
+import { generate, SIZE, HALF, N, TILE, SCALE, WOOD_RAMPS, canyonX, halfWidth, depthAt } from './canyonLayout.js';
 import { polePositions, lineInfo } from './lines.js';
 import { createMapKit, colorGeo, makeRockGeo } from './common.js';
 
@@ -22,7 +22,7 @@ export function buildCanyon({ quality = 'high' } = {}) {
   const { heights, road, rockM, heightAt, gridIndex } = L;
   const rng = makeRng(77);
   const group = new THREE.Group();
-  const kit = createMapKit({ group, heights, N, size: SIZE, low });
+  const kit = createMapKit({ group, heights, N, size: SIZE, low, tile: TILE });
   const { slopeXZ, instanceByTile } = kit;
 
   // ---------------------------------------------------------------- terrain
@@ -30,7 +30,7 @@ export function buildCanyon({ quality = 'high' } = {}) {
     const cx = canyonX(z), w = halfWidth(z), d = Math.abs(x - cx);
     const f = Math.max(7, w * 0.3);
     const wall = depthAt(z) > 3 ? smoothstep(f, f + 5, d) * (1 - smoothstep(w - 1, w + 2, d)) : 0;
-    const edge = smoothstep(660, 720, superR(x, z)) * smoothstep(0.08, 0.2, slope);
+    const edge = smoothstep(660 * SCALE, 720 * SCALE, superR(x, z)) * smoothstep(0.08, 0.2, slope);
     out[0] = road[k] * (1 - wall);
     out[1] = Math.max(wall * 0.55, rockM[k] * 0.7, edge);
     out[2] = slope;                     // steepness: turned into rock per pixel in the shader (smoother edges)
@@ -47,9 +47,9 @@ export function buildCanyon({ quality = 'high' } = {}) {
   {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
     const list = [];
-    for (let n = 0, tries = 0; n < (low ? 260 : 420) && tries < 30000; tries++) {
+    for (let n = 0, tries = 0; n < (low ? 430 : 700) && tries < 60000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.92, z = (rng() - 0.5) * SIZE * 0.92;
-      if (superR(x, z) > 700 || !clear(x, z)) continue;
+      if (superR(x, z) > 700 * SCALE || !clear(x, z)) continue;
       if (rng() > 0.35 + 0.65 * smoothstep(-0.1, 0.4, fbm(x * 0.006, z * 0.006, 2, 88))) continue;
       const s = 0.75 + rng() * 0.6;
       list.push([x, z, s, Math.floor(rng() * 3)]);
@@ -71,12 +71,12 @@ export function buildCanyon({ quality = 'high' } = {}) {
     const geo = colorGeo(new THREE.IcosahedronGeometry(1, 0), 0x7d8358, makeRng(5), 0.35);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
     const list = [];
-    const per = low ? 500 : 1300;
+    const per = low ? 800 : 2000;
     for (let t = 0; t < kit.TN * kit.TN; t++) {
       const [cx, cz] = kit.tileCentre(t);
       for (let n = 0, tries = 0; n < per && tries < per * 3; tries++) {
-        const x = cx + (rng() - 0.5) * 192, z = cz + (rng() - 0.5) * 192;
-        if (superR(x, z) > 720) continue;
+        const x = cx + (rng() - 0.5) * kit.TILE, z = cz + (rng() - 0.5) * kit.TILE;
+        if (superR(x, z) > 720 * SCALE) continue;
         const k = gridIndex(x, z);
         if (k < 0 || road[k] > 0.02 || slopeXZ(x, z) > 0.25) continue;
         if (rng() > smoothstep(-0.2, 0.4, fbm(x * 0.03, z * 0.03, 2, 99))) continue;
@@ -100,11 +100,11 @@ export function buildCanyon({ quality = 'high' } = {}) {
     const geo = makeRockGeo(0xa0603e, 44);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
     const list = [];
-    for (let tries = 0; list.length < (low ? 260 : 460) && tries < 30000; tries++) {
+    for (let tries = 0; list.length < (low ? 430 : 760) && tries < 60000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.97, z = (rng() - 0.5) * SIZE * 0.97;
       const k = gridIndex(x, z);
       if (k < 0 || road[k] > 0.05 || L.isReserved(x, z) && !L.inCanyon(x, z)) continue;
-      const rn = superR(x, z), floor = L.inCanyon(x, z) && slopeXZ(x, z) < 0.15;
+      const rn = superR(x, z) / SCALE, floor = L.inCanyon(x, z) && slopeXZ(x, z) < 0.15;
       if (!floor && rn < 640 && rng() > 0.12) continue;
       if (slopeXZ(x, z) > 0.6) continue;
       list.push([x, z, rn > 640 ? 1 + rng() * 3 : floor ? 0.6 + rng() * 1.6 : 0.4 + rng() * 0.9]);
@@ -161,7 +161,7 @@ export function buildCanyon({ quality = 'high' } = {}) {
   const baleSpots = [];
   for (let a = 0; a < Math.PI * 2; a += Math.PI / 14) {
     const x = L.camp.x + Math.cos(a) * (L.camp.r + 3), z = L.camp.z + Math.sin(a) * (L.camp.r + 3);
-    if (L.roadLine.idx.near(x, z) && L.roadLine.idx.hit.d < 9) continue;
+    if (Math.abs(Math.sin(a * 2)) < 0.3) continue;                  // four ways out of camp
     baleSpots.push([x, z, a + Math.PI / 2]);
   }
   baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions, (x, z) => !L.inCanyon(x, z) || L.lines.some((l) => l.floor && l.idx.near(x, z) && l.idx.hit.d < 9)));
@@ -175,8 +175,8 @@ export function buildCanyon({ quality = 'high' } = {}) {
   return {
     name: 'Canyon Jump', env: CANYON_ENV, group, heightAt, heights, N, size: SIZE,
     spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
-    menuOrbit: { radius: 330, height: 120, target: [40, -20, 0] },
-    thumbView: { pos: [-90, 95, -600], look: [60, -40, -120] },
+    menuOrbit: { radius: 520, height: 170, target: [60, -30, 0] },
+    thumbView: { pos: [-260, 120, -880], look: [40, -40, -380] },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : 0.6 + road[k] * 0.4; },
   };
 }

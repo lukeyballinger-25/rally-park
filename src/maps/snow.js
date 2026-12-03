@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, LODGE, LAKE, LIFT, SUMMIT, crevZ } from './snowLayout.js';
+import { generate, SIZE, HALF, N, TILE, SCALE, LODGE, LAKE, LIFT, SUMMIT } from './snowLayout.js';
 import { createMapKit, colorGeo, makeRockGeo } from './common.js';
 import { polePositions, lineInfo } from './lines.js';
 
@@ -22,14 +22,14 @@ export function buildSnowMountain({ quality = 'high' } = {}) {
   const { heights, track, ice, heightAt, gridIndex } = L;
   const rng = makeRng(91);
   const group = new THREE.Group();
-  const kit = createMapKit({ group, heights, N, size: SIZE, low });
+  const kit = createMapKit({ group, heights, N, size: SIZE, low, tile: TILE });
   const { slopeXZ, instanceByTile } = kit;
 
   // ---------------------------------------------------------------- terrain
   kit.buildTerrain(makeSnowMaterial(), (x, z, k, slope, out) => {
     out[0] = track[k];
     out[1] = ice[k];
-    out[2] = slope + smoothstep(700, 800, superR(x, z)) * 0.2;       // steep = bare rock (worked out per pixel)
+    out[2] = slope + smoothstep(700 * SCALE, 800 * SCALE, superR(x, z)) * 0.2;       // steep = bare rock (worked out per pixel)
   });
 
   const clear = (x, z, slopeMax = 0.42) => {
@@ -43,13 +43,13 @@ export function buildSnowMountain({ quality = 'high' } = {}) {
   {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
     const list = [];
-    const want = low ? 1400 : 2700;
-    for (let n = 0, tries = 0; n < want && tries < 80000; tries++) {
+    const want = low ? 2300 : 4500;
+    for (let n = 0, tries = 0; n < want && tries < 160000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.98, z = (rng() - 0.5) * SIZE * 0.98;
       if (!clear(x, z)) continue;
-      const up = smoothstep(380, -420, z);                              // 0 valley .. 1 summit
-      const forest = 1 - smoothstep(-440, -360, x) * 0.6;               // thick on the west flank
-      const edge = smoothstep(620, 720, superR(x, z)) * (1 - smoothstep(740, 800, superR(x, z)));
+      const up = smoothstep(470, -700, z);                              // 0 valley .. 1 summit
+      const forest = 0.55 + 0.45 * (1 - smoothstep(60, 200, Math.abs(z - 80)));   // thickest on the lower shelf
+      const rs = superR(x, z) / SCALE, edge = smoothstep(620, 720, rs) * (1 - smoothstep(740, 800, rs));
       const dens = Math.max(edge * 0.8, (1 - smoothstep(0.45, 0.85, up)) * 0.55 * forest) * (0.4 + 0.6 * (fbm(x * 0.015, z * 0.015, 2, 92) * 0.5 + 0.5));
       if (rng() > dens) continue;
       const s = 0.8 + rng() * 0.7;
@@ -71,9 +71,9 @@ export function buildSnowMountain({ quality = 'high' } = {}) {
     const geo = makeRockGeo(0x7d828c, 45);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
     const list = [];
-    for (let tries = 0; list.length < (low ? 220 : 400) && tries < 30000; tries++) {
+    for (let tries = 0; list.length < (low ? 360 : 660) && tries < 60000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.97, z = (rng() - 0.5) * SIZE * 0.97;
-      const rn = superR(x, z);
+      const rn = superR(x, z) / SCALE;
       if (!clear(x, z, 0.9)) continue;
       if (rn < 620 && rng() > 0.08) continue;
       list.push([x, z, rn < 620 ? 0.4 + rng() * 0.9 : 1 + rng() * 3]);
@@ -105,7 +105,7 @@ export function buildSnowMountain({ quality = 'high' } = {}) {
     for (let z = LIFT.z0; z >= LIFT.z1; z -= 70) zs.push(z);
     if (zs.at(-1) !== LIFT.z1) zs.push(LIFT.z1);
     for (const z of zs) {
-      if (Math.abs(z - crevZ(LIFT.x)) < 24) continue;
+      if (L.inCrevasse(LIFT.x, z)) continue;
       const y = heightAt(LIFT.x, z);
       const t = new THREE.Mesh(towerGeo, steel);
       t.position.set(LIFT.x, y, z);
@@ -186,8 +186,8 @@ export function buildSnowMountain({ quality = 'high' } = {}) {
   return {
     name: 'Snow Mountain', env: SNOW_ENV, group, heightAt, heights, N, size: SIZE,
     spawn: L.spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
-    menuOrbit: { radius: 620, height: 320, target: [0, 60, -60] },
-    thumbView: { pos: [330, 260, 640], look: [-40, 80, -160] },
+    menuOrbit: { radius: 900, height: 380, target: [0, 60, -150] },
+    thumbView: { pos: [380, 190, 330], look: [-80, 70, -420] },
     // the frozen lake (and the ice in the crevasse) is slippery
     gripAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 1 : 1 - ice[k] * 0.68; },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : 0.7 - ice[k] * 0.55; },

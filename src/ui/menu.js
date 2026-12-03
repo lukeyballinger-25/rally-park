@@ -6,8 +6,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 export const MAPS = [
   { id: 'green', name: 'Green Field', desc: '5 long lines: huge gaps, step-ups, hips and a mesa drop', available: true },
-  { id: 'canyon', name: 'Canyon Jump', desc: '5 lines: gaps over the canyon, the mesa and the riverbed', available: true },
-  { id: 'snow', name: 'Snow Mountain', desc: '6 lines: big ski jumps, a crevasse gap and an ice lake', available: true },
+  { id: 'canyon', name: 'Canyon Jump', desc: '5 long lines: huge canyon gaps, a mesa launch and the riverbed', available: true },
+  { id: 'snow', name: 'Snow Mountain', desc: '5 long lines: shelf drops, crevasses and huge gaps', available: true },
 ];
 
 export function createUI(on) {
