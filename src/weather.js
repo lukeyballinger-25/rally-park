@@ -27,7 +27,6 @@ const MAP_WEATHER = {
   green:  [['clear', 5], ['rain', 3], ['storm', 2]],
   canyon: [['clear', 6], ['sandstorm', 3], ['storm', 1]],
   snow:   [['clear', 4], ['snow', 4], ['blizzard', 2]],
-  park:   [['clear', 6], ['rain', 3], ['storm', 1]],
 };
 
 const hash = (n) => { let x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };

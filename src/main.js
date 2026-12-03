@@ -17,7 +17,6 @@ import { LineTimer, fmtTime } from './lineTimer.js';
 import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { Race } from './race.js';
-import { Letters, Sparks, wordStatus } from './letters.js';
 
 // ---------------------------------------------------------------- quality
 const params = new URLSearchParams(location.search);
@@ -67,6 +66,7 @@ envGround.position.y = -2;
 envScene.add(envGround);
 const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
 const fs = ENV.fogScale ?? 1;
+const fogNear = (quality === 'low' ? 170 : 230) * fs, fogFar = (quality === 'low' ? 760 : 1050) * fs;
 scene.fog = quality === 'low' ? new THREE.Fog(ENV.fog, 170 * fs, 760 * fs) : new THREE.Fog(ENV.fog, 230 * fs, 1050 * fs);
 const hemi = new THREE.HemisphereLight(ENV.hemiSky, ENV.hemiGround, 1.1);
 scene.add(hemi);
@@ -78,7 +78,8 @@ const sc = sun.shadow.camera;
 sc.left = sc.bottom = -Q.shadowRange; sc.right = sc.top = Q.shadowRange;
 sc.near = 1; sc.far = 600;
 sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
+// small offset: a big one shifts shadows away from whatever casts them and cars look like they float
+sun.shadow.normalBias = quality === 'low' ? 0.25 : 0.12;
 scene.add(sun, sun.target);
 // day/night + weather (same for everyone on the map: it runs off the clock)
 const weather = new Weather({ scene, sky, sun, hemi, fog: scene.fog, env: ENV, mapId: MAP_ID, quality, params });
@@ -200,15 +201,6 @@ function timerFrame(dt) {
 const me = () => ({ name: localStorage.getItem('rp-name') || 'Player', car: VEHICLES[vehicleIdx].id });
 const carIcon = (c) => { const v = VEHICLES.find((x) => x.id === c); return v ? `<img class="b-car" src="assets/cars/${v.id}.png" alt="" title="${v.name}">` : '<span class="b-car"></span>'; };
 
-// ---------------------------------------------------------------- daily letters (free-drive map)
-const sparks = new Sparks(scene);
-const letters = map.letterSpots ? new Letters(scene, map.letterSpots, {
-  audio,
-  fireworks: () => sparks.show(carPos),
-  sparkle: (p) => sparks.burst(p, 60, 7, 0.12),
-  say: (m) => mp.say(m),
-}) : null;
-
 // ---------------------------------------------------------------- lobby races
 const race = new Race(mp, {
   name: () => me().name,
@@ -307,6 +299,37 @@ let vehicleIdx = Math.max(0, VEHICLES.findIndex((v) => v.id === localStorage.get
 let car = null, carVis = null, spec = null;
 const rideHeight = (sp) => sp.wheels.rest + sp.wheels.radius + 0.15;     // body origin height above ground
 
+// soft dark patch on the ground right under the car: sits it on the ground (fades as you get air)
+const contactShadow = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(0.55, 'rgba(0,0,0,.6)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(c), color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+  m.renderOrder = 1;
+  scene.add(m);
+  return m;
+})();
+const _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _f = new THREE.Vector3();
+function updateContactShadow() {
+  const w = spec.wheels, x = carPos.x, z = carPos.z, h = map.heightAt(x, z);
+  const clear = carPos.y - h - (w.rest + w.radius);              // how high the car is above where it'd sit
+  const o = Math.max(0, Math.min(1, 1 - clear / 3.5));
+  contactShadow.visible = o > 0.02;
+  if (!contactShadow.visible) return;
+  contactShadow.material.opacity = 0.5 * o;
+  _n.set(map.heightAt(x - 1, z) - map.heightAt(x + 1, z), 2, map.heightAt(x, z - 1) - map.heightAt(x, z + 1)).normalize();
+  _f.set(0, 0, 1).applyQuaternion(carQuat);
+  _q1.setFromUnitVectors(_up, _n);
+  _q2.setFromAxisAngle(_up, Math.atan2(_f.x, _f.z));
+  contactShadow.quaternion.multiplyQuaternions(_q1, _q2);
+  contactShadow.position.set(x, h + 0.06, z);
+  const s = 1 + Math.max(0, clear) * 0.12;                        // spreads out a little higher up
+  contactShadow.scale.set((Math.abs(w.x) * 2 + w.radius * 1.4) * 1.15 * s, 1, (w.zFront - w.zRear + w.radius * 2.2) * 1.1 * s);
+}
+
 function spawnVehicle(idx, pos, yaw) {
   const def = VEHICLES[idx];
   if (car) car.destroy();
@@ -348,6 +371,7 @@ function setCam(m, announce = true) {
   localStorage.setItem('rp-cam', m);
   if (m < 2) chase.setMode(m); else cine.reset();
   if (announce) { camLabel.textContent = CAM_NAMES[m]; camLabel.classList.add('show'); clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 1300); }
+  if (announce) { localStorage.setItem('rp-cam-tip', '1'); renderControls(); }   // they've found C: no tip needed
 }
 setCam(camMode, false);
 
@@ -376,8 +400,15 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !race.backToGrid()) restartLine();
   if (e.code === 'KeyJ') race.join();
   if (e.code === 'KeyG') toggleGhost();
+  // tricks: double-tap W for a front flip, double-tap S for a backflip (in the air)
+  const flipDir = e.code === 'KeyW' || e.code === 'ArrowUp' ? 1 : e.code === 'KeyS' || e.code === 'ArrowDown' ? -1 : 0;
+  if (flipDir && !flying && !race.frozen) {
+    const t = e.timeStamp;                 // when the key went down, not when we got round to it
+    if (lastTap.dir === flipDir && t - lastTap.t < 330) { if (car.startFlip(flipDir)) endTutorial(true); lastTap.t = 0; }
+    else lastTap = { dir: flipDir, t };
+  }
   if (e.code === 'KeyC' && !flying) setCam((camMode + 1) % 3);
-  if (e.code === 'KeyH') hintEl.classList.toggle('show');
+  if (e.code === 'KeyH') { controlsOpen = !controlsOpen; localStorage.setItem('rp-controls', controlsOpen ? 'open' : 'hidden'); renderControls(); }
   if (e.code === 'KeyF') {
     flying = !flying;
     fly.active = flying;
@@ -385,6 +416,7 @@ addEventListener('keydown', (e) => {
     else { document.exitPointerLock?.(); chase.snap(); }
   }
 });
+let lastTap = { dir: 0, t: 0 };
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 const down = (...codes) => codes.some((c) => keys.has(c));
@@ -544,12 +576,30 @@ function effects(dt) {
       dust.emit(p.x + Math.cos(a) * 1.5, map.heightAt(p.x, p.z) + 0.2, p.z + Math.sin(a) * 1.8,
         Math.cos(a) * 4 + lv.x * 0.2, 0.5 + Math.random(), Math.sin(a) * 4 + lv.z * 0.2, 1.8, 1.8);
     }
-    airEl.textContent = `AIR ${wasAir.toFixed(1)}s`;
+    airEl.textContent = (airTricks.length ? trickText() + ' · ' : '') + `AIR ${wasAir.toFixed(1)}s`;
     airEl.classList.add('show');
     airHide = 1.6;
   }
+  if (car.grounded > 0) airTricks = [];
   wasAir = car.airTime;
   if (airHide > 0 && (airHide -= dt) <= 0) airEl.classList.remove('show');
+  // a trick just finished (or was landed on the last bit of it)
+  if (car.trick) {
+    if (car.trick.ok) {
+      airTricks.push(car.trick.name);
+      airEl.textContent = trickText() + '!';
+      airEl.classList.add('show'); airHide = 1.4;
+      audio.chime('letter');
+    }
+    car.trick = null;
+  }
+}
+let airTricks = [];
+function trickText() {
+  // "Front flip", "Front flip x2", "Backflip + Front flip"
+  const out = [];
+  for (const n of airTricks) { const last = out.at(-1); if (last && last.n === n) last.c++; else out.push({ n, c: 1 }); }
+  return out.map((o) => (o.c > 1 ? `${o.n} x${o.c}` : o.n)).join(' + ').toUpperCase();
 }
 
 // keep the shadow box centred just ahead of the camera, snapped to texels to stop shimmering
@@ -620,6 +670,34 @@ let acc = 0, last = performance.now();
 const fpsEl = document.getElementById('fps'), kmhEl = document.getElementById('kmh');
 let frames = 0, fpsT = 0, slowT = 0, stuckT = 0, stuckTipAt = 0;
 
+// ---------------------------------------------------------------- flip tutorial: the first real air, time slows and a card shows the keys
+let timeScale = 1, tut = null;
+const tutEl = document.getElementById('tut');
+function tutorialFrame(dt, p) {
+  if (tut) {
+    tut.t += dt;
+    // ease time down to slow-mo, then hold, then back to normal
+    const target = tut.ending ? 1 : 0.18;
+    timeScale += (target - timeScale) * Math.min(1, dt * 8);
+    if (!tut.ending && (tut.t > 4 || car.grounded > 0 || state !== 'playing')) endTutorial(false);
+    if (tut.ending && Math.abs(timeScale - 1) < 0.02) { timeScale = 1; tut = null; }
+    return;
+  }
+  if (state !== 'playing' || flying || race.riding || localStorage.getItem('rp-flip-tut')) return;
+  // only for a proper bit of air: well off the ground and still going up (time to do a flip)
+  if (car.airTime > 0.2 && p.y - map.heightAt(p.x, p.z) > 3.5 && car.body.linvel().y > 1.5) {
+    localStorage.setItem('rp-flip-tut', '1');
+    tut = { t: 0, ending: false };
+    tutEl.classList.add('show');
+  }
+}
+function endTutorial(flipped) {
+  if (!tut || tut.ending) return;
+  tut.ending = true;
+  tutEl.classList.remove('show');
+  if (flipped) localStorage.setItem('rp-flip-tut', '1');
+}
+
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -628,7 +706,7 @@ function frame(now) {
   if (state === 'garage') { garage.render(dt); return; }
 
   readInput();
-  acc += dt;
+  acc += dt * timeScale;
   let steps = 0;
   if (window.__rpPause || state !== 'playing') acc = 0;
   while (acc >= STEP && steps < 5) {
@@ -650,6 +728,15 @@ function frame(now) {
   // auto-recover: stuck upside down, fell off the world, or left the map
   const p = car.body.translation();
   if (state === 'playing' && car.upsideDownTime > 2) resetCar(false);
+  tutorialFrame(dt, p);
+  if (state === 'playing' && !flying && !localStorage.getItem('rp-cam-tip')) {
+    camTipT += dt;
+    if (camTipT > 40) {
+      localStorage.setItem('rp-cam-tip', '1');
+      camLabel.innerHTML = 'Press <kbd>C</kbd> to try the cinematic camera';
+      camLabel.classList.add('show'); clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 5000);
+    }
+  }
   // beached on something (wheels off the ground, not moving): remind them R gets them out
   if (state === 'playing' && !flying && Math.abs(car.speed) < 0.6 && car.grounded < 3 && car.airTime === 0 && car.upsideDownTime === 0) stuckT += dt; else stuckT = 0;
   if (stuckT > 2.5 && performance.now() > stuckTipAt) {
@@ -666,6 +753,7 @@ function frame(now) {
   carQuat.slerpQuaternions(prevQuat, curQuat, a);
   carVis.root.position.copy(carPos);
   carVis.root.quaternion.copy(carQuat);
+  updateContactShadow();
   updateWheels();
   updateLean(dt);
   syncBales();
@@ -675,9 +763,7 @@ function frame(now) {
   mp.sendLocal(dt, { pos: carPos, quat: carQuat, vel: car.body.linvel(), wy: car.body.angvel().y, steer: car.steerAngle ?? 0,
     wheelY: carVis.wheels.map((w) => w.steer.position.y), air: car.airTime > 0.15, horn: hornOn });
   effects(dt);
-  if (letters && state === 'playing' && !flying) letters.update(dt, carPos);
-  sparks.update(dt, () => audio.chime('pop'));
-  timerFrame(dt);
+  timerFrame(dt * timeScale);
   race.update(carPos);
   if (state === 'lines') ui.setHostBtn(race.canJoin ? `🏁 Join ${race.race.hn}'s race on ${race.line?.name ?? ''}` : race.canHost ? '🏁 Host a race on this line' : '');
   soundUpdate(dt);
@@ -697,6 +783,7 @@ function frame(now) {
   if (wt !== wxText) { wxText = wt; wxEl.textContent = wt; }
   updateSun();
   map.update(camera.position);
+  sky.position.copy(camera.position);       // the sky box travels with you (out near the map edge you used to leave it: black sky)
   renderer.render(scene, camera);
 
   kmhEl.textContent = Math.round(Math.abs(car.speed) * 3.6);
@@ -733,14 +820,31 @@ var state = 'menu';
 const MENU_STATES = new Set(['name', 'menu', 'maps', 'settings-menu']);
 let returnTo = 'menu';                      // where garage / settings go back to
 const hintEl = document.getElementById('hint');
-if (map.freeride) {
-  document.body.classList.add('freeride');
-  // no lines here: R just rights the car, and the hint talks about the letters instead
-  hintEl.innerHTML = `<b>W A S D</b> drive · <b>Space</b> handbrake · in the air <b>W/S</b> flip <b>A/D</b> roll<br />
-    <b>Drag</b> look around · <b>E</b> horn · <b>R</b> reset · <b>C</b> camera · <b>M</b> mute · <b>Esc</b> pause · <b>H</b> help<br />
-    Find the hidden letters around the park to spell today's word`;
+if (map.freeride) document.body.classList.add('freeride');
+
+// ---------------------------------------------------------------- controls panel (bottom left, H hides it)
+let controlsOpen = localStorage.getItem('rp-controls') !== 'hidden';
+function renderControls() {
+  const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join('');
+  const row = (keys, label, cls = '') => `<div class="c-row ${cls}"><span class="c-keys">${keys}</span><span>${label}</span></div>`;
+  if (!controlsOpen) { hintEl.innerHTML = `<div class="c-closed">${k('H')} Controls</div>`; hintEl.classList.add('closed'); return; }
+  hintEl.classList.remove('closed');
+  hintEl.innerHTML = `
+    <div class="c-head"><span>Controls</span><span class="c-hide">${k('H')} hide</span></div>
+    ${row('<kbd class="wide">W A S D</kbd>', 'Drive')}
+    ${row(k('Space'), 'Handbrake')}
+    ${row(k('C'), `Camera: <b>${['Chase', 'Roof', 'Cinematic'][camMode]}</b>`, 'c-cam')}
+    ${row(k('R'), map.lines.length ? 'Restart line' : 'Reset car')}
+    ${row(k('E'), 'Horn')}
+    ${row('<kbd class="wide">Drag</kbd>', 'Look around')}
+    ${row('<kbd class="wide">W W</kbd><kbd class="wide">S S</kbd>', 'Flip <span class="c-dim">(double-tap)</span>', 'c-flip')}
+    ${row('<kbd class="wide">W S</kbd><kbd class="wide">A D</kbd>', 'Tilt in air')}
+    ${map.lines.length ? row(k('Tab'), 'Best times') + row(k('G'), 'Ghost') : ''}
+    ${row(k('Esc'), 'Pause')}`;
 }
-let hintTimer = 0;
+renderControls();
+// first few drives: nudge them towards the cinematic camera once
+let camTipT = 0;
 const garage = createGarage(renderer, envMap, VEHICLES);
 let garageIdx = vehicleIdx;
 let orbitA = 0.6;
@@ -899,8 +1003,7 @@ function startGame(toLines = true) {
 function showHint() {
   hintPending = false;
   hintEl.classList.add('show');
-  clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 7000);
+  renderControls();
 }
 function onEscape() {
   if (state === 'playing') setState('paused');
@@ -921,20 +1024,22 @@ function setState(s) {
   document.body.classList.toggle('playing', s === 'playing');
   document.body.classList.toggle('paused', s === 'paused' || s === 'lines' || s === 'settings-pause' || (s === 'garage' && returnTo === 'paused'));
   audio.setActive(s === 'playing');
+  const preview = MENU_STATES.has(s) || s === 'lines';
+  scene.fog.near = preview ? 900 : fogNear; scene.fog.far = preview ? 2600 : fogFar;
   if (s === 'playing') { chase.snap(); cine.reset(); last = performance.now(); if (hintPending) showHint(); }
 }
 
 // map pictures for the map picker (saved images, so every map shows one)
 for (const id of Object.keys(MAP_DEFS)) ui.setMapThumb(id, `assets/thumbs/${id}.jpg`);
 // the free-drive map's card shows how today's word is going
-{ const w = wordStatus(); ui.setMapBadge('park', w.found >= w.total ? `✓ Today's word found${w.streak ? ` · 🔥 ${w.streak}` : ''}` : `Today's word: ${w.found}/${w.total} letters${w.streak ? ` · 🔥 ${w.streak}` : ''}`); }
 // dev helper: renders the map's thumbnail view (used to make those images)
 function renderThumb() {
   camera.position.set(...map.thumbView.pos); camera.lookAt(...map.thumbView.look); camera.fov = 50; camera.updateProjectionMatrix();
   updateSun();
   map.update(camera.position);
+  sky.position.copy(camera.position);
   const fogFar = scene.fog.far, fogNear = scene.fog.near;
-  scene.fog.near = 400; scene.fog.far = 1600;
+  scene.fog.near = 900; scene.fog.far = 2600;
   renderer.render(scene, camera);
   scene.fog.near = fogNear; scene.fog.far = fogFar;
   return renderer.domElement.toDataURL('image/jpeg', 0.82);
@@ -955,4 +1060,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-if (params.has('debug')) window.__rp = { letters, sparks, race, ghost, weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+if (params.has('debug')) window.__rp = { race, ghost, weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console

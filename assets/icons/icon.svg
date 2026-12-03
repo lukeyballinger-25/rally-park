@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#e8471a"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#bg)"/>
+    <!-- dirt kicker -->
+    <path d="M-2 66 V52 Q9 54 17 45 L17 66 Z" fill="#3a1d0f" opacity=".9"/>
+    <!-- car, nose up, sending it -->
+    <g transform="translate(37 30) rotate(-18) scale(1.3)">
+      <path d="M-15 3 L-14 -3 L-8 -4 L-4 -10 L7 -10 L12 -4 L16 -3 L16 3 Z" fill="#fff"/>
+      <path d="M-2.5 -8.6 L6 -8.6 L9.5 -4.4 L-5.5 -4.4 Z" fill="#1f2a44"/>
+      <circle cx="-8" cy="4" r="4.6" fill="#16181d"/>
+      <circle cx="10" cy="4" r="4.6" fill="#16181d"/>
+      <circle cx="-8" cy="4" r="1.8" fill="#cfd3da"/>
+      <circle cx="10" cy="4" r="1.8" fill="#cfd3da"/>
+    </g>
+    <!-- speed lines -->
+    <path d="M6 30 H14 M4 36 H11 M8 24 H15" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+  </g>
+</svg>

@@ -91,6 +91,8 @@ export class CarPhysics {
 
     this.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, pitch: 0, roll: 0 };
     this.soak = 0;            // seconds of extra shock damping left after a landing
+    this.flip = null;         // a trick in progress (see startFlip)
+    this.trick = null;        // the last trick: { name, ok } (main.js reads and clears it)
     this.steerAngle = 0;
     this.grounded = 0;     // number of wheels touching
     this.airTime = 0;
@@ -171,6 +173,12 @@ export class CarPhysics {
     this.wheelie = frontUp && rearDown && fwd.y > 0.08;
     const airBefore = this.airTime;
     this.airTime = contacts === 0 ? this.airTime + dt : 0;
+    // touched down in the middle of a flip: the trick's over and physics takes it from here
+    if (this.flip && contacts > 0) {
+      const done = this.flip.t / this.flip.T;
+      this.trick = { name: this.flip.name, ok: done > 0.9 };
+      this.flip = null;
+    }
 
     // landing assist: after a big jump, the suspension soaks up most of the hit if you land
     // roughly wheels-down, so huge jumps are landable (landing upside down still hurts)
@@ -280,6 +288,17 @@ export class CarPhysics {
         const ny = Math.sign(av.y) * (s.maxYawRate + (Math.abs(av.y) - s.maxYawRate) * 0.85);
         b.setAngvel({ x: av.x, y: ny, z: av.z }, true);
       }
+    } else if (contacts === 0 && this.flip) {
+      // a flip: one full turn about the car's own side axis, smooth in and out, taking FLIP_TIME.
+      // It always ends exactly how the car was when it started, so start it too late and you land on your roof.
+      const F = this.flip;
+      F.t += dt;
+      const k = Math.min(1, F.t / F.T), e = k * k * (3 - 2 * k), rate = (6 * k * (1 - k)) / F.T;
+      const h = F.dir * Math.PI * e;                                  // half the angle so far
+      b.setRotation(qmul(F.q0, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }), true);
+      const w = F.dir * Math.PI * 2 * rate;
+      b.setAngvel({ x: F.axis.x * w + F.w0.x, y: F.axis.y * w + F.w0.y, z: F.axis.z * w + F.w0.z }, true);
+      if (k >= 1) { b.setRotation(F.q0, true); b.setAngvel(F.w0, true); this.trick = { name: F.name, ok: true, air: true }; this.flip = null; }
     } else if (contacts === 0 && this.airTime > 0.12) {
       // air control (pitch with throttle/brake keys, roll with steer) + gentle auto-level
       const want = add(add(scale(left, inp.pitch * s.air.pitch), scale(fwd, -inp.roll * s.air.roll)), scale(up, inp.roll * s.air.yaw * 0.3));
@@ -297,7 +316,20 @@ export class CarPhysics {
     if (up.y < 0.3 && aspeed < 3) this.upsideDownTime += dt; else this.upsideDownTime = 0;
   }
 
+  // tricks: dir +1 front flip, -1 backflip. Only in the air, one at a time.
+  startFlip(dir) {
+    if (this.flip || this.grounded > 0 || this.airTime < 0.1) return false;
+    const b = this.body, q0 = b.rotation(), av = b.angvel();
+    const axis = rotate(q0, { x: 1, y: 0, z: 0 });
+    // keep any yaw spin the car already has, drop the tumble: the flip does the rotating
+    const along = av.x * axis.x + av.y * axis.y + av.z * axis.z;
+    const w0 = { x: (av.x - axis.x * along) * 0.3, y: (av.y - axis.y * along) * 0.3, z: (av.z - axis.z * along) * 0.3 };
+    this.flip = { dir, t: 0, T: FLIP_TIME, q0: { x: q0.x, y: q0.y, z: q0.z, w: q0.w }, axis, w0, name: dir > 0 ? 'Front flip' : 'Backflip' };
+    return true;
+  }
+
   reset(pos, yaw) {
+    this.flip = null;
     this.body.setTranslation(pos, true);
     this.body.setRotation(yawQuat(yaw), true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -318,6 +350,15 @@ export class CarPhysics {
 }
 
 // ---------------------------------------------------------------- small vector helpers
+export const FLIP_TIME = 1.0;     // seconds for a full flip
+function qmul(a, b) {
+  return {
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+  };
+}
 export function yawQuat(yaw) { return { w: Math.cos(yaw / 2), x: 0, y: Math.sin(yaw / 2), z: 0 }; }
 export function rotate(q, v) {
   const { x, y, z, w } = q;
