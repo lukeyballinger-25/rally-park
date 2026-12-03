@@ -130,6 +130,36 @@ export class CarAudio {
     this.windLP.frequency.setTargetAtTime(350 + v * 22, t, 0.1);
   }
 
+  // weather sounds: rain hiss (0..~1.6) and wind (0..1), set every frame
+  weather(rain, wind) {
+    if (!this.ready) return;
+    const ctx = this.ctx;
+    if (!this.wx) {
+      const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = (rate) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(); return s; };
+      const f = (type, fr, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = fr; b.Q.value = q; return b; };
+      const rainG = ctx.createGain(), windG = ctx.createGain();
+      rainG.gain.value = windG.gain.value = 0;
+      src(1).connect(f('highpass', 900)).connect(f('lowpass', 7000)).connect(rainG).connect(this.master);
+      const wf = f('bandpass', 380, 0.6);
+      src(0.5).connect(wf).connect(windG).connect(this.master);
+      this.wx = { buf, rainG, windG, wf };
+    }
+    const t = ctx.currentTime, w = this.wx;
+    w.rainG.gain.setTargetAtTime(Math.min(1.6, rain) * 0.16, t, 0.5);
+    w.windG.gain.setTargetAtTime(wind * (0.22 + 0.1 * Math.sin(t * 0.7)), t, 0.4);
+    w.wf.frequency.setTargetAtTime(300 + 220 * Math.sin(t * 0.37) + wind * 200, t, 0.5);
+  }
+  thunder() {
+    if (!this.ready || !this.wx) return;
+    const ctx = this.ctx, s = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+    s.buffer = this.wx.buf; s.playbackRate.value = 0.35 + Math.random() * 0.15;
+    lp.type = 'lowpass'; lp.frequency.value = 220 + Math.random() * 120;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.1, t + 0.08); g.gain.exponentialRampToValueAtTime(0.25, t + 0.9); g.gain.exponentialRampToValueAtTime(0.001, t + 3.5);
+    s.connect(lp).connect(g).connect(this.master); s.start(t); s.stop(t + 3.6);
+  }
+
   // your horn (held while the key is down)
   horn(on) { if (this.ready) { if (!this.hornNode) this.hornNode = new Horn(this.ctx, this.master, this.hornId); this.hornNode.set(on); } }
   // a horn for another player's car

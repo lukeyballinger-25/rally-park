@@ -11,6 +11,7 @@ import { CarAudio } from './audio/carAudio.js';
 import { createUI } from './ui/menu.js';
 import { createGarage } from './ui/garage.js';
 import { CinematicCamera } from './cinematicCam.js';
+import { Weather } from './weather.js';
 import { LineTimer, fmtTime } from './lineTimer.js';
 import { createLeaderboard } from './net/leaderboard.js';
 import { Multiplayer } from './net/multiplayer.js';
@@ -64,7 +65,8 @@ envScene.add(envGround);
 const envMap = pmrem.fromScene(envScene, 0, 0.1, 2000).texture;
 const fs = ENV.fogScale ?? 1;
 scene.fog = quality === 'low' ? new THREE.Fog(ENV.fog, 170 * fs, 760 * fs) : new THREE.Fog(ENV.fog, 230 * fs, 1050 * fs);
-scene.add(new THREE.HemisphereLight(ENV.hemiSky, ENV.hemiGround, 1.1));
+const hemi = new THREE.HemisphereLight(ENV.hemiSky, ENV.hemiGround, 1.1);
+scene.add(hemi);
 
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
 sun.castShadow = true;
@@ -75,6 +77,10 @@ sc.near = 1; sc.far = 600;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
+// day/night + weather (same for everyone on the map: it runs off the clock)
+const weather = new Weather({ scene, sky, sun, hemi, fog: scene.fog, env: ENV, mapId: MAP_ID, quality, params });
+const wxEl = document.getElementById('wx');
+let wxText = '';
 
 // ---------------------------------------------------------------- world
 const map = MAP_DEFS[MAP_ID].build({ quality });
@@ -401,7 +407,7 @@ function updateSun() {
   focus.z = Math.round(focus.z / texel) * texel;
   focus.y = map.heightAt(focus.x, focus.z);
   sun.target.position.copy(focus);
-  sun.position.copy(focus).addScaledVector(sunDir, 300);
+  sun.position.copy(focus).addScaledVector(weather.lightDir || sunDir, 300);
 }
 
 // ---------------------------------------------------------------- sound
@@ -473,7 +479,7 @@ function frame(now) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
     const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
     const cp = car.body.translation();
-    car.surfaceGrip = map.gripAt ? map.gripAt(cp.x, cp.z) : 1;
+    car.surfaceGrip = (map.gripAt ? map.gripAt(cp.x, cp.z) : 1) * weather.grip;   // rain, snow and storms are slippy
     car.step(STEP);
     mp.stepPhysics(STEP, car.body.translation());
     world.step();
@@ -518,6 +524,9 @@ function frame(now) {
     else if (camMode === 2) cine.update(dt, carPos, carQuat, lv);
     else chase.update(dt, carPos, carQuat, lv, car.speed);
   }
+  weather.update(dt, camera.position, audio);
+  const wl = weather.label, wt = `${wl.icon} ${wl.text}`;
+  if (wt !== wxText) { wxText = wt; wxEl.textContent = wt; }
   updateSun();
   map.update(camera.position);
   renderer.render(scene, camera);
@@ -746,4 +755,4 @@ setState(savedName ? 'menu' : 'name');
 if (savedName && sessionStorage.getItem('rp-autoplay')) { sessionStorage.removeItem('rp-autoplay'); startGame(); }
 
 document.getElementById('loading').classList.add('hide');
-window.__rp = { timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
+window.__rp = { weather, timer, lb, get boards() { return boards; }, renderer, setCam, cine, mp, renderThumb, lineStep, lineRide, setState: (x) => setState(x), get state() { return state; }, startGame: (toLines = false) => startGame(toLines), audio, map, camera, get car() { return car; }, get carVis() { return carVis; }, switchVehicle, setVehicle: (id) => { const p = car.body.translation(); spawnVehicle(VEHICLES.findIndex((v) => v.id === id), p, car.yaw()); }, keys, chase, fly, setFly: (v) => { flying = fly.active = v; }, resetCar, world, ff: (n, inp) => { for (let i = 0; i < n; i++) { Object.assign(car.input, inp); car.step(STEP); mp.stepPhysics(STEP, car.body.translation()); world.step(); } capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat); } }; // for debugging in the console
