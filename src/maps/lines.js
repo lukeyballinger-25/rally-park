@@ -85,15 +85,61 @@ export function makeLine(def, size) {
   const wrap = (s) => closed ? ((s % L) + L) % L : s;
   const profileAt = (s) => {
     s = wrap(s);
-    let h = 0;
-    for (const f of feats) { const u = s - f.s0; if (u > 0 && u < f.p.length) h = Math.max(h, f.p.f(u)); }
-    return h;
+    let h = null;                                        // (can go below 0: pits under gaps)
+    for (const f of feats) { const u = s - f.s0; if (u > 0 && u < f.p.length) { const v = f.p.f(u); h = h === null ? v : Math.max(h, v); } }
+    return h ?? 0;
   };
   const onJump = (s) => { s = wrap(s); return feats.some((f) => s > f.s0 - 15 && s < f.end + 40); };
+  // 0 on and around jumps, easing up to 1 over 40 m (berms fade in, no sudden step)
+  const bermFade = (s) => {
+    s = wrap(s);
+    let k = 1;
+    for (const f of feats) {
+      const d = s < f.s0 - 15 ? f.s0 - 15 - s : s > f.end + 30 ? s - f.end - 30 : 0;
+      k = Math.min(k, smoothstep(0, 40, d));
+    }
+    return k;
+  };
   return {
-    ...def, W, closed, pts, idx, L, curvS, feats, profileAt, onJump, pointAt,
+    ...def, W, closed, pts, idx, L, curvS, feats, profileAt, onJump, bermFade, pointAt,
     start: pointAt(def.startAt ?? 4),
   };
+}
+
+// Builds a line path like a turtle: straights, smooth turns, and jump sequences (Seq profiles)
+// laid along straights. ops: { s: metres } | { t: degrees (+ = right), r: radius } |
+// { j: profile, hip: degrees, r } (hip: the path starts turning at the last landing edge) |
+// { toR: metres } (straight on until that close to the map centre).
+// Returns { pts, features } ready for a line def.
+export function turtle(x, z, heading, ops) {
+  const pts = [[x, z]], features = [];
+  let s = 0, h = heading;
+  const step = (len) => {
+    const n = Math.max(1, Math.ceil(len / 4));
+    for (let i = 0; i < n; i++) { x += Math.sin(h) * len / n; z += Math.cos(h) * len / n; pts.push([x, z]); }
+    s += len;
+  };
+  const turn = (deg, R) => {
+    const a = -deg * Math.PI / 180, len = Math.abs(a) * R, n = Math.max(2, Math.ceil(len / 4));
+    for (let i = 0; i < n; i++) { h += a / n / 2; x += Math.sin(h) * len / n; z += Math.cos(h) * len / n; h += a / n / 2; pts.push([x, z]); }
+    s += len;
+    return len;
+  };
+  for (const op of ops) {
+    if (op.s) step(op.s);
+    else if (op.toR) { let n = 0; while (Math.hypot(x, z) > op.toR && n++ < 500) step(2); }   // straight on until this close to the map centre
+    else if (op.t) turn(op.t, op.r ?? 80);
+    else if (op.j) {
+      features.push({ at: s, p: op.j });
+      if (op.hip) {
+        const edge = op.j.marks.at(-1).edgeU;
+        step(edge);
+        const arc = turn(op.hip, op.r ?? 70);
+        if (op.j.length - edge - arc > 0) step(op.j.length - edge - arc);
+      } else step(op.j.length);
+    }
+  }
+  return { pts, features, end: { x, z, heading: h } };
 }
 
 // Writes the line into the height grid. g = { heights, road, N, half, reserve }.
@@ -111,7 +157,7 @@ export function rasterLine(line, g, bedAt, skip = null) {
   let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
   for (const [x, z] of pts) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
   const R = W + 26, { N, half, heights, road } = g;
-  for (const [x, z] of pts) g.reserve(x - W - 10, z - W - 10, x + W + 10, z + W + 10);
+  for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits are wide)
   for (let i = Math.max(0, Math.floor(Z0 - R + half)); i <= Math.min(N - 1, Math.ceil(Z1 + R + half)); i++) {
     const z = -half + i;
     for (let j = Math.max(0, Math.floor(X0 - R + half)); j <= Math.min(N - 1, Math.ceil(X1 + R + half)); j++) {
@@ -124,12 +170,14 @@ export function rasterLine(line, g, bedAt, skip = null) {
       heights[k] = lerp(heights[k], bedH, 1 - smoothstep(W + 1, W + blend, H.d));
       // berm: bank the bend, rising across the track and easing back down well outside it (no lip to trip on)
       if (line.berms !== false) {
-        const c = curvS[H.i], bank = Math.min(0.2, Math.abs(c) * 16) * (line.onJump(H.s) ? 0 : 1);
+        const c = curvS[H.i], bank = Math.min(0.2, Math.abs(c) * 16) * line.bermFade(H.s);
         const out = -Math.sign(c) * H.lat;
         if (bank > 0 && out > -W) heights[k] += bank * Math.min(out + W, 2 * W + 6) * (1 - smoothstep(W + 6, W + 24, out));
       }
       const ph = line.profileAt(H.s);
       if (ph > 0) heights[k] += ph * (1 - smoothstep(W - 0.5, W + Math.max(3, ph * 1.2), H.d));
+      // pits are wider than the track with gentle sides, so you can drive out if you come up short
+      else if (ph < 0) heights[k] += ph * (1 - smoothstep(W + 1, W + 2 - ph * 3, H.d));
       if (!line.noTrack) road[k] = Math.max(road[k], 1 - smoothstep(W, W + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
     }
   }
@@ -140,7 +188,7 @@ export function lineInfo(line, heightAt) {
   const path = [];
   for (let s = 0; s <= line.L; s += 4) { const p = line.pointAt(s); path.push([p.x, heightAt(p.x, p.z), p.z]); }
   return {
-    name: line.name, desc: line.desc, level: line.level, length: Math.round(line.L), jumps: line.feats.filter((f) => f.p.h > 1).length,
+    name: line.name, desc: line.desc, level: line.level, length: Math.round(line.L), jumps: line.feats.reduce((n, f) => n + (f.p.jumps ?? (f.p.h > 1 ? 1 : 0)), 0),
     start: { ...line.start }, path, closed: line.closed,
     // for the line timer: start gate, finish gate (same gate for a lap), track half width
     key: line.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),

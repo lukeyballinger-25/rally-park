@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, HUB, BOWL, WOOD_RAMPS, RIDGE } from './greenFieldLayout.js';
+import { generate, SIZE, HALF, N, HUB, WOOD_RAMPS, TILE, SCALE } from './greenFieldLayout.js';
 import { createMapKit, colorGeo, makeRockGeo, makeTuftGeometry } from './common.js';
 import { polePositions, lineInfo } from './lines.js';
 
@@ -17,13 +17,13 @@ export function buildGreenField({ quality = 'high' } = {}) {
   const { heights, dirt, heightAt, gridIndex } = L;
   const rng = makeRng(2024);
   const group = new THREE.Group();
-  const kit = createMapKit({ group, heights, N, size: SIZE, low });
+  const kit = createMapKit({ group, heights, N, size: SIZE, low, tile: TILE });
   const { slopeAt, instanceByTile } = kit;
 
   // ---------------------------------------------------------------- terrain
   kit.buildTerrain(makeTerrainMaterial(), (x, z, k, slope, out) => {
     out[0] = dirt[k];
-    out[1] = smoothstep(0.22, 0.4, slope + fbm(x * 0.05, z * 0.05, 2, 71) * 0.08) * smoothstep(640, 700, superR(x, z)) * (1 - dirt[k]);
+    out[1] = smoothstep(0.22, 0.4, slope + fbm(x * 0.05, z * 0.05, 2, 71) * 0.08) * smoothstep(640 * SCALE, 700 * SCALE, superR(x, z)) * (1 - dirt[k]);
     out[2] = smoothstep(-0.1, 0.45, fbm(x * 0.012, z * 0.012, 3, 81));
   });
 
@@ -46,10 +46,10 @@ export function buildGreenField({ quality = 'high' } = {}) {
       trees.push({ x, z, r: (pineChance > 0.5 ? 0.45 : 0.5) * s });
     };
     // forest round the edge, thinning out up the mountains
-    const want = low ? 1500 : 2800;
-    for (let n = 0, tries = 0; n < want && tries < 60000; tries++) {
+    const want = low ? 2400 : 4600;
+    for (let n = 0, tries = 0; n < want && tries < 120000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.99, z = (rng() - 0.5) * SIZE * 0.99;
-      const rn = superR(x, z) + fbm(x * 0.006, z * 0.006, 2, 12) * 50;
+      const rn = (superR(x, z) + fbm(x * 0.0036, z * 0.0036, 2, 12) * 80) / SCALE;
       if (rn < 610 || !clear(x, z, 0.45)) continue;
       const dens = smoothstep(610, 650, rn) * (1 - smoothstep(740, 800, rn) * 0.7) * (0.45 + 0.55 * fbm(x * 0.02, z * 0.02, 2, 5) + 0.3);
       if (rng() > dens) continue;
@@ -57,9 +57,9 @@ export function buildGreenField({ quality = 'high' } = {}) {
       n++;
     }
     // groves out in the meadows
-    for (let c = 0, tries = 0; c < (low ? 22 : 30) && tries < 500; tries++) {
-      const cx = (rng() - 0.5) * 1100, cz = (rng() - 0.5) * 1100;
-      if (superR(cx, cz) > 560 || !clear(cx, cz)) continue;
+    for (let c = 0, tries = 0; c < (low ? 36 : 54) && tries < 900; tries++) {
+      const cx = (rng() - 0.5) * 1100 * SCALE, cz = (rng() - 0.5) * 1100 * SCALE;
+      if (superR(cx, cz) > 560 * SCALE || !clear(cx, cz)) continue;
       const count = 4 + Math.floor(rng() * 9), pineChance = rng();
       for (let t = 0; t < count; t++) {
         const x = cx + (rng() - 0.5) * 34, z = cz + (rng() - 0.5) * 34;
@@ -68,9 +68,9 @@ export function buildGreenField({ quality = 'high' } = {}) {
       c++;
     }
     // a few lone trees
-    for (let n = 0, tries = 0; n < 50 && tries < 3000; tries++) {
-      const x = (rng() - 0.5) * 1100, z = (rng() - 0.5) * 1100;
-      if (superR(x, z) > 570 || !clear(x, z)) continue;
+    for (let n = 0, tries = 0; n < 90 && tries < 5000; tries++) {
+      const x = (rng() - 0.5) * 1100 * SCALE, z = (rng() - 0.5) * 1100 * SCALE;
+      if (superR(x, z) > 570 * SCALE || !clear(x, z)) continue;
       add(x, z, 0.9 + rng() * 0.6, 0.3);
       n++;
     }
@@ -92,9 +92,9 @@ export function buildGreenField({ quality = 'high' } = {}) {
     const geo = makeRockGeo();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
     const list = [];
-    for (let tries = 0; list.length < (low ? 220 : 420) && tries < 20000; tries++) {
+    for (let tries = 0; list.length < (low ? 360 : 700) && tries < 40000; tries++) {
       const x = (rng() - 0.5) * SIZE * 0.97, z = (rng() - 0.5) * SIZE * 0.97;
-      const rn = superR(x, z);
+      const rn = superR(x, z) / SCALE;
       if (!clear(x, z, 0.9)) continue;
       if (rn < 600 && rng() > 0.06) continue;           // mostly up in the hills, a few in the field
       list.push([x, z, rn < 600 ? 0.4 + rng() * 0.7 : 0.9 + rng() * 2.8]);
@@ -117,14 +117,14 @@ export function buildGreenField({ quality = 'high' } = {}) {
   {
     const geo = makeTuftGeometry();
     const mat = new THREE.MeshStandardMaterial({ ...TX.tuftTextures(), alphaTest: 0.45, roughness: 1 });
-    const perTile = low ? 1100 : 3000;
+    const perTile = low ? 1700 : 4200;
     const list = [];
     for (let t = 0; t < kit.TN * kit.TN; t++) {
       const [cx, cz] = kit.tileCentre(t);
-      const TILE = 192;
+      const TILE = kit.TILE;
       for (let n = 0, tries = 0; n < perTile && tries < perTile * 3; tries++) {
         const x = cx + (rng() - 0.5) * TILE, z = cz + (rng() - 0.5) * TILE;
-        if (superR(x, z) > 700) continue;
+        if (superR(x, z) > 700 * SCALE) continue;
         const k = gridIndex(x, z);
         if (k < 0 || dirt[k] > 0.01 || slopeAt(Math.round(x + HALF), Math.round(z + HALF)) > 0.2) continue;
         if (rng() > smoothstep(-0.25, 0.35, fbm(x * 0.04, z * 0.04, 3, 99))) continue;
@@ -146,7 +146,9 @@ export function buildGreenField({ quality = 'high' } = {}) {
   const baleSpots = [];
   {
     // ring round the hub, with gaps where the paths leave
-    const exits = L.paths.map((p) => Math.atan2(p.pts[12][1] - HUB.z, p.pts[12][0] - HUB.x));
+    // gaps where the mesa road leaves and towards every line start and finish
+    const exits = [...L.paths.map((p) => Math.atan2(p.pts[12][1] - HUB.z, p.pts[12][0] - HUB.x)),
+      ...L.lines.flatMap((l) => [l.pointAt(0), l.pointAt(l.L)]).filter((p) => Math.hypot(p.x - HUB.x, p.z - HUB.z) < 260).map((p) => Math.atan2(p.z - HUB.z, p.x - HUB.x))];
     for (let a = 0; a < Math.PI * 2; a += Math.PI / 18) {
       if (exits.some((e) => Math.abs(Math.atan2(Math.sin(a - e), Math.cos(a - e))) < 0.3)) continue;
       const r = HUB.r + 4;
@@ -171,8 +173,8 @@ export function buildGreenField({ quality = 'high' } = {}) {
   return {
     name: 'Green Field', group, heightAt, heights, N, size: SIZE,
     spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
-    menuOrbit: { radius: 470, height: 150, target: [0, 0, -40] },
-    thumbView: { pos: [-260, 140, 260], look: [-40, 0, -90] },
+    menuOrbit: { radius: 640, height: 190, target: [0, 0, 0] },
+    thumbView: { pos: [-330, 170, 330], look: [60, 0, -120] },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : dirt[k]; },
   };
 }

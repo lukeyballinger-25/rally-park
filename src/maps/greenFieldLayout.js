@@ -1,166 +1,172 @@
 // Green Field layout: all the shape data for the map. No rendering in here, so it can also
 // run in Node for testing.
 //
-// The map is built around LINES (like a bike park): each has a start gate, a dirt track and
-// a run of jumps with proper landings. Between them it's open meadow to drive wherever.
+// A 2.5 km meadow built around five long LINES (like a bike park). Each line is a dirt track
+// with big jumps: real gaps with a pit underneath (come up short and you're in it), step-ups,
+// step-downs, hips and a drop off the mesa. The big gaps are sized so only the fast cars
+// clear them, so the car you pick matters.
 //
-//   Hub (spawn) in the middle, dirt paths out to the line starts
-//   Warm-Up      east of the hub, small tables              (easy)
-//   Flow Line    jump park, out and back round a berm        (medium)
-//   Big Air      jump park, big doubles and a step-up        (hard)
-//   Mega Line    drop off the ridge into a huge table        (pro)
-//   Send It      drop off the ridge into the biggest jump    (pro)
-//   Hill Line    over three hills, lips on the tops          (medium)
-//   The Loop     3.5 km lap round the outside with berms     (easy)
+//   Hub (spawn) in the middle, dirt paths out to every line start
+//   Meadow Flow  east     rollers, tables, a first small gap        (easy)
+//   Gap Run      north    first real gaps, a step-up and a hip       (medium)
+//   Ridge Line   south-west  up onto a built ridge, gaps along the top, drop off the end  (hard)
+//   The Gauntlet west     back-to-back huge gaps on the flat      (hard)
+//   Send It      mesa     drop off the mesa into the biggest gap on the map  (pro)
+//
+// Gap sizes in GAPS were tuned by simulating every car on every line.
 
 import { fbm, smoothstep, lerp } from '../noise.js';
-import { ease, profile, P, flat, kick, table, double, dbl, tbl, rollers, LineIndex, smoothLine } from './shapes.js';
-import { makeLine, rasterLine } from './lines.js';
+import { ease, Seq, LineIndex, smoothLine } from './shapes.js';
+import { makeLine, rasterLine, turtle } from './lines.js';
 
-export const SIZE = 1536;          // metres across
+export const SIZE = 2560;          // metres across
 export const HALF = SIZE / 2;
 export const N = SIZE + 1;         // 1 m height grid (physics + placement)
+export const TILE = 256;           // terrain tile size
+export const SCALE = HALF / 768;   // this map is this much bigger than the old 1.5 km one
 
-export const HUB = { x: 0, z: 40, r: 30 };
-export const RIDGE = { x: -40, z0: -370, z1: -120, up: 80, top: 16, h: 20, down: 80 };
-export const BOWL = { x: 160, z: 330, floor: 22, wall: 70, rim: 77, out: 104, depth: 12, lip: 3 };
+export const HUB = { x: 0, z: 0, r: 32 };
+export const MESA = { x: 840 * Math.sin(124 * Math.PI / 180), z: 840 * Math.cos(124 * Math.PI / 180), top: 150, slope: 170, h: 46 };
 
-// ---------------------------------------------------------------- hill line geometry
-const HILL_A = [-90, 180], HILL_B = [-279, 414];
-const hillDir = (() => { const dx = HILL_B[0] - HILL_A[0], dz = HILL_B[1] - HILL_A[1], l = Math.hypot(dx, dz); return [dx / l, dz / l]; })();
-const onHillLine = (s) => [HILL_A[0] + hillDir[0] * s, HILL_A[1] + hillDir[1] * s];
-const HILL_TOPS = [{ s: 60, r: 45, h: 9 }, { s: 150, r: 55, h: 14 }, { s: 245, r: 60, h: 18 }];
+// Gap sizes (lip to landing edge, metres), tuned by driving every car over them in a simulation:
+// each gap is sized so its target car clears it by a few metres at full throttle and slower ones don't.
+export const GAPS = {
+  'mf-gap': 25.5,
+  'gr-1': 31, 'gr-2': 43.5, 'gr-up': 35, 'gr-down': 54, 'gr-hip': 48.5, 'gr-3': 63.5, 'gr-4': 74,
+  'rl-up1': 21.5, 'rl-up2': 42, 'rl-top': 65, 'rl-drop': 92, 'rl-1': 68, 'rl-hip': 65, 'rl-2': 72,
+  'ga-1': 53, 'ga-2': 85, 'ga-hip': 87, 'ga-3': 76.5, 'ga-4': 86.5,
+  'si-mega': 85.5, 'si-down': 79, 'si-2': 79, 'si-hip': 87.5,
+};
+const G = (k) => (globalThis.__GAPS && globalThis.__GAPS[k]) ?? GAPS[k];
+const gap = (name, o) => ({ ...o, name, gap: G(name) });
 
-// Big smooth hills. r = radius, h = height
-const HILLS = [
-  ...HILL_TOPS.map((t) => { const [x, z] = onHillLine(t.s); return { x, z, r: t.r, h: t.h }; }),
-  { x: -400, z: 250, r: 90, h: 20 }, { x: 380, z: 190, r: 70, h: 9 }, { x: -60, z: 470, r: 60, h: 12 },
-];
+// ---------------------------------------------------------------- the lines
+// Each line is a "petal": out from the hub along one straight lane, a long sweeping turn at the
+// far end, and back in along a second lane, finishing near the hub. Jumps sit on the straights.
+const D = Math.PI / 180;
+const dirOf = (deg) => [Math.sin(deg * D), Math.cos(deg * D)];
+const len = (ops) => ops.reduce((a, o) => a + (o.s ?? 0) + (o.j ? o.j.length : 0), 0);
+// a straight lane of a set length: the ops, then a plain straight to make up the rest
+const lane = (total, ops) => [...ops, { s: Math.max(4, total - len(ops)) }];
+// petal: out along angle-12°, a long left turn at the far end, back along angle+12° towards the hub.
+// The turn radius is worked out so the way back lines up with the hub, however long the out lane is.
+function petal(angle, r0, out, back, turn = 204) {
+  const h = (angle - 12) * D, [dx, dz] = dirOf(angle - 12), x0 = HUB.x + dx * r0, z0 = HUB.z + dz * r0;
+  const e = turtle(x0, z0, h, out).end;
+  const h0 = e.heading, h1 = h + turn * D, dl = h1 - h0;
+  const v = [Math.cos(h0) - Math.cos(h1), Math.sin(h1) - Math.sin(h0)], d = [Math.sin(h1), Math.cos(h1)];
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const R = Math.min(400, Math.max(80, -cross(d, [e.x - HUB.x, e.z - HUB.z]) / cross(d, v)));
+  return turtle(x0, z0, h, [...out, { t: -dl / D, r: R }, ...back]);
+}
 
-// ---------------------------------------------------------------- lines
-const RIDGE_TOP = RIDGE.x + RIDGE.up + 6;
-// step-up: kicker into a landing higher than the lip
-const stepUp = [[17, 2.6, 'q'], [2.5, 0, 'e'], [8, 0, 'l'], [4, 4, 'e'], [12, 4, 'l'], [44, 0, 'r']];
-const crest = (h, len) => P(kick(len, h), [[4, 0, 'e']]);
+function lineDefs() {
+  const defs = [];
 
-export const LINE_DEFS = [
+  // Meadow Flow (easy, south-east): rollers, tables, one small gap to try
   {
-    name: 'Warm-Up', level: 'easy', desc: 'Rollers and small tables. Start here.',
-    pts: [[HUB.x + 34, HUB.z], [HUB.x + 345, HUB.z]],
-    features: [
-      { at: 25, p: P(rollers(4, 18, 0.5)) }, { at: 110, p: P(tbl(1.8)) },
-      { at: 170, p: P(tbl(1.8)) }, { at: 230, p: P(tbl(2.2)) },
-    ],
-  },
-  {
-    name: 'Flow Line', level: 'medium', desc: 'Out through the jump park, round the berm and back.',
-    pts: [[-330, -40], [-330, -300], [-326, -338], [-308, -362], [-285, -370], [-262, -360], [-248, -336], [-245, -300], [-245, -40]],
-    features: [
-      { at: 20, p: P(rollers(4, 18, 0.6)) }, { at: 110, p: P(dbl(2.2)) }, { at: 182, p: P(tbl(2.4)) },
-      { at: 455, p: P(dbl(2.8)) }, { at: 545, p: P(tbl(3)) },
-    ],
-  },
-  {
-    name: 'Big Air', level: 'hard', desc: 'Big doubles, a step-up and a huge table.',
-    pts: [[-170, -40], [-170, -430]], W: 7,
-    features: [{ at: 40, p: P(dbl(3.6)) }, { at: 160, p: P(stepUp) }, { at: 275, p: P(tbl(4)) }],
-  },
-  {
-    name: 'Mega Line', level: 'pro', desc: 'Drop off the ridge into the mega table, then one more.',
-    pts: [[RIDGE_TOP, -190], [480, -190]], smooth: 2, W: 9,
-    features: [{ at: 133, p: P(table(34, 6, 30, 90)) }, { at: 330, p: P(tbl(3, 7)) }],
-  },
-  {
-    name: 'Send It', level: 'pro', desc: 'Drop off the ridge into the biggest jump on the map.',
-    pts: [[RIDGE_TOP, -300], [420, -300]], smooth: 2, W: 9,
-    features: [{ at: 133, p: P(double(30, 8, 22, 12, 10, 110)) }],
-  },
-  {
-    name: 'Hill Line', level: 'medium', desc: 'Over three hills with a lip on every top.',
-    pts: [HILL_A, HILL_B], smooth: 2, blend: 6, berms: false,
-    features: HILL_TOPS.map((t, i) => ({ at: t.s - [12, 14, 16][i], p: crest([1.8, 2.2, 2.6][i], [12, 14, 16][i]) })),
-  },
-  {
-    name: 'The Loop', level: 'easy', desc: 'A 3.5 km lap round the whole map. Berms and tables.',
-    closed: true, search: 0.05, smooth: 18,
-    pts: [
-      [0, 545], [14, 510], [26, 535], [40, 585], [55, 560], [68, 510], [80, 530], [95, 570], [110, 560],
-      [124, 535], [136, 565], [150, 590], [165, 555], [180, 535], [196, 570], [212, 590], [228, 550],
-      [243, 525], [258, 560], [272, 575], [288, 545], [303, 515], [318, 545], [333, 590], [347, 570],
-    ].map(([a, r]) => [Math.cos(a * Math.PI / 180) * r, Math.sin(a * Math.PI / 180) * r]),
-    features: [
-      [0.04, P(rollers(5, 20, 0.5))], [0.16, P(tbl(2.6, 9))], [0.27, P(dbl(3, 10, 9))], [0.38, P(tbl(2.2, 9))],
-      [0.5, P(rollers(5, 20, 0.6))], [0.6, P(tbl(3.4, 9))], [0.71, P(dbl(2.6, 9, 9))], [0.82, P(tbl(3.6, 9))], [0.92, P(dbl(2.8, 10, 9))],
-    ].map(([atF, p]) => ({ atF, p })),
-  },
-];
+    const a = new Seq().rollers(4, 18, 0.6).run(40).table({ h: 2 }).run(50).table({ h: 2.6 }).run(30);
+    const b = new Seq().table({ h: 3 }).run(45).rollers(3, 20, 0.8).run(30).table({ h: 3.6 });
+    const c = new Seq().gap(gap('mf-gap', { h: 1.6, pit: 1.5 })).run(60).table({ h: 4 });
+    const d = new Seq().table({ h: 3.2 }).run(40).table({ h: 4.6, top: 26 });
+    const t = petal(36, 60, lane(560, [{ s: 40 }, { j: a.profile() }, { s: 40 }, { j: b.profile() }]),
+      [{ s: 30 }, { j: c.profile() }, { s: 40 }, { j: d.profile() }, { toR: 170 }]);
+    defs.push({ name: 'Meadow Flow', level: 'easy', desc: 'Rollers, tables and your first gap. Start here.', W: 7, ...t });
+  }
 
-// A few loose jumps out in the meadows: x, z, heading (radians, 0 = +x)
-const SCATTER = [
-  { x: 380, z: -90, a: 2.2, p: P(dbl(2.8)) },
-  { x: 300, z: 230, a: -1.9, p: P(tbl(3)) },
-  { x: -420, z: 60, a: -0.6, p: P(dbl(3.2)) },
-];
+  // Gap Run (medium, north): proper gaps, a step-up onto a deck and off again, a hip into the turn
+  {
+    const a = new Seq().gap(gap('gr-1', { h: 3, pit: 3 })).run(90).gap(gap('gr-2', { h: 3.4, pit: 3 })).run(30);
+    const b = new Seq().gap(gap('gr-up', { h: 3, up: 2, after: 5, pit: 2 })).run(70)
+      .gap(gap('gr-down', { h: 2, up: -5, after: 0, pit: 2 })).run(30);
+    const hip = new Seq().gap(gap('gr-hip', { h: 3, pit: 3, land: 34 })).run(10);
+    const c = new Seq().gap(gap('gr-3', { h: 3.6, pit: 4 })).run(90).gap(gap('gr-4', { h: 4, pit: 4 })).run(30);
+    const out = lane(700, [{ s: 100 }, { j: a.profile() }, { s: 60 }, { j: b.profile() }]);
+    const t = petal(180, 60, [...out, { s: 30 }, { j: hip.profile(), hip: -40, r: 110 }],
+      [{ s: 120 }, { j: c.profile() }, { toR: 170 }]);
+    defs.push({ name: 'Gap Run', level: 'medium', desc: 'Real gaps, a step-up deck and a hip. The last one needs a fast car.', W: 8, ...t });
+  }
+
+  // Ridge Line (hard, south-west): step up onto a built ridge, gap along the top, drop off the end, then big gaps
+  {
+    const a = new Seq()
+      .gap(gap('rl-up1', { h: 3, up: 2, after: 5, pit: 2 })).run(30)
+      .gap(gap('rl-up2', { h: 3, up: 2, after: 9, pit: 2 })).run(40)
+      .gap(gap('rl-top', { h: 3, pit: 7 })).run(30)
+      .gap(gap('rl-drop', { h: 2, up: -12, after: 0, pit: 4 })).run(20);
+    const b = new Seq().gap(gap('rl-1', { h: 4.4, pit: 5 })).run(30);
+    const hip = new Seq().gap(gap('rl-hip', { h: 4, pit: 4, land: 44 })).run(10);
+    const c = new Seq().gap(gap('rl-2', { h: 5, pit: 6 })).run(20);
+    const t = petal(324, 60, lane(920, [{ s: 70 }, { j: a.profile() }]),
+      [{ s: 40 }, { j: b.profile() }, { s: 30 }, { j: hip.profile(), hip: -30, r: 110 }, { s: 30 }, { t: 30, r: 160 }, { s: 30 }, { j: c.profile() }, { toR: 200 }]);
+    defs.push({ name: 'Ridge Line', level: 'hard', desc: 'Step up onto the ridge, gap along the top, drop off the end. Then it gets big.', W: 9, smooth: 6, ...t });
+  }
+
+  // The Gauntlet (hard, west): back-to-back huge gaps on the flat, long run-ups between
+  {
+    const a = new Seq().gap(gap('ga-1', { h: 4, pit: 5 })).run(120).gap(gap('ga-2', { h: 4.4, pit: 5 })).run(40);
+    const hip = new Seq().gap(gap('ga-hip', { h: 4.4, pit: 5, land: 46 })).run(10);
+    const b = new Seq().gap(gap('ga-3', { h: 4.8, pit: 6 })).run(110).gap(gap('ga-4', { h: 5, pit: 6 })).run(30);
+    const t = petal(252, 60, [...lane(640, [{ s: 110 }, { j: a.profile() }]), { s: 50 }, { j: hip.profile(), hip: -40, r: 130 }],
+      [{ s: 60 }, { j: b.profile() }, { toR: 200 }]);
+    defs.push({ name: 'The Gauntlet', level: 'hard', desc: 'Huge gaps back to back. Bring a fast car and keep it pinned.', W: 9, smooth: 6, ...t });
+  }
+
+  // Send It (pro, east): across the mesa top, drop off the edge, the mega gap, a hairpin, then back out
+  {
+    const [mx, mz] = [MESA.x, MESA.z], r = Math.hypot(mx, mz), ang = Math.atan2(mx, mz);
+    const startR = r + MESA.top - 12, sx = Math.sin(ang) * startR, sz = Math.cos(ang) * startR;
+    const toLip = startR - (r - MESA.top + 6) - 20;                      // metres on the mesa top before the lip
+    const top = new Seq().run(toLip - 16).seg(16, 2.6, 'q').seg(4, 0, 'e');   // kicker at the edge: the mesa side is the landing
+    const mega = new Seq().gap(gap('si-mega', { h: 6, pit: 9, land: 70 })).run(20);
+    const b = new Seq().gap(gap('si-down', { h: 3, up: -9, after: -4, pit: 3 })).run(30).to(30, 0).run(70)
+      .gap(gap('si-2', { h: 5, pit: 6 })).run(20);
+    const hip = new Seq().gap(gap('si-hip', { h: 4.6, pit: 5, land: 42 })).run(10);
+    const t = turtle(sx, sz, ang + Math.PI, [
+      { s: 20 }, { j: top.profile() }, { s: MESA.slope + 70 }, { j: mega.profile() }, { s: 20 },
+      { t: -148, r: 85 }, ...lane(470, [{ s: 70 }, { j: b.profile() }]), { j: hip.profile(), hip: 45, r: 90 }, { s: 40 },
+    ]);
+    defs.push({ name: 'Send It', level: 'pro', desc: 'Off the mesa and into the biggest gap on the map. Fastest cars only.', W: 10, smooth: 3, blend: 14, ...t });
+  }
+  return defs;
+}
+export const LINE_DEFS = lineDefs();
+
+// Big smooth hills between the lines (x, z, radius, height)
+const HILLS = [[216, 700, 150, 24], [288, 640, 140, 20], [0, 760, 160, 22], [60, 820, 130, 16]].map(([a, r, rad, h]) => (
+  { x: Math.sin(a * Math.PI / 180) * r, z: Math.cos(a * Math.PI / 180) * r, r: rad, h }));
 
 export const WOOD_RAMPS = [
-  { x: -18, z: 62, a: Math.PI, L: 6, W: 4, H: 1.6 },               // hub
-  { x: -14, z: 22, a: Math.PI, L: 6, W: 4, H: 1.6 },
-  { x: 230, z: 120, a: 0.2, L: 7, W: 4, H: 2.4 },                 // meadows
-  { x: -330, z: 140, a: 2.0, L: 7, W: 4, H: 2.2 },
-  { x: 330, z: -260, a: 1.6, L: 8, W: 4.5, H: 2.8 },
+  { x: -22, z: 50, a: Math.PI * 0.75, L: 6, W: 4, H: 1.6 },
+  { x: 24, z: -52, a: -Math.PI * 0.25, L: 6, W: 4, H: 1.6 },
+  { x: 420, z: 120, a: 0.6, L: 8, W: 4.5, H: 2.8 },
+  { x: -380, z: -330, a: 2.4, L: 8, W: 4.5, H: 2.6 },
 ];
 
-// Dirt paths from the hub out to the line starts
+// Dirt paths from the hub out to the line starts (the line starts are right by the hub),
+// plus the road up the mesa to Send It
 const PATHS = [
-  [[0, 40], [0, -40], [-30, -140], [-60, -245]],                 // round the back of the ridge
-  [[0, 40], [-80, 10], [-170, -25], [-250, -45]],                // jump park
-  [[0, 40], [50, 140], [100, 220], [120, 250]],                  // bowl
-  [[0, 40], [-50, 110], [-82, 168]],                             // hill line
-];
-
-// Areas kept calm (no rolling noise) so jumps sit on level ground
-const CALM = [
-  { kind: 'circle', x: HUB.x, z: HUB.z, r0: 60, r1: 120 },
-  { kind: 'rect', x0: -400, x1: -120, z0: -460, z1: -30, m: 50 },            // jump park
-  { kind: 'rect', x0: -90, x1: 500, z0: -390, z1: -100, m: 50 },             // ridge + mega lines
-  { kind: 'rect', x0: 20, x1: 370, z0: 15, z1: 65, m: 40 },                  // warm-up
-  { kind: 'circle', x: BOWL.x, z: BOWL.z, r0: 110, r1: 170 },
+  [[0, 0], [150, -260], [300, -520], [420, -560], [520, -520], [600, -480]],
 ];
 
 const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
 
-function calmAt(x, z) {
-  let c = 0;
-  for (const a of CALM) {
-    if (a.kind === 'circle') c = Math.max(c, 1 - smoothstep(a.r0, a.r1, Math.hypot(x - a.x, z - a.z)));
-    else {
-      const dx = Math.max(a.x0 - x, 0, x - a.x1), dz = Math.max(a.z0 - z, 0, z - a.z1);
-      c = Math.max(c, 1 - smoothstep(0, a.m, Math.hypot(dx, dz)));
-    }
-  }
-  return c;
+function mesaH(x, z) {
+  const d = Math.hypot(x - MESA.x, z - MESA.z);
+  return MESA.h * (1 - ease(Math.min(1, Math.max(0, (d - MESA.top) / MESA.slope))));
 }
 
-function baseHeight(x, z) {
-  const rn = superR(x, z) + fbm(x * 0.004 + 5, z * 0.004 - 3, 3, 7) * 40;
-  const edge = smoothstep(650, 810, rn);
-  const mount = edge * (34 + fbm(x * 0.006, z * 0.006, 4, 3) * 30) + edge * edge * 40;
-  const calm = calmAt(x, z);
-  const roll = (fbm(x * 0.0045, z * 0.0045, 4, 1) * 8 + fbm(x * 0.018, z * 0.018, 2, 11) * 0.9) * (1 - calm);
+function baseHeight(x, z, calm) {
+  const rn = superR(x, z) + fbm(x * 0.0024 + 5, z * 0.0024 - 3, 3, 7) * 40 * SCALE;
+  const edge = smoothstep(650 * SCALE, 810 * SCALE, rn);
+  const mount = edge * (40 + fbm(x * 0.0036, z * 0.0036, 4, 3) * 40) + edge * edge * 60;
+  const roll = (fbm(x * 0.003, z * 0.003, 4, 1) * 10 + fbm(x * 0.018, z * 0.018, 2, 11) * 0.9) * (1 - calm);
   let h = roll + mount;
   for (const b of HILLS) {
     const d = Math.hypot(x - b.x, z - b.z);
     if (d < b.r) h += b.h * ease(1 - d / b.r);
   }
-  return h;
-}
-
-function bowlProfile(r) {        // height relative to the ground at the bowl centre
-  const B = BOWL;
-  if (r < B.floor) return -B.depth;
-  if (r < B.wall) return -B.depth + (B.depth + B.lip) * ((r - B.floor) / (B.wall - B.floor)) ** 2;
-  if (r < B.rim) return B.lip;
-  return B.lip * (1 - ease(Math.min(1, (r - B.rim) / (B.out - B.rim))));
+  return h + mesaH(x, z);
 }
 
 // ---------------------------------------------------------------- generate
@@ -168,9 +174,18 @@ export function generate() {
   const t0 = performance.now();
   const heights = new Float32Array(N * N);
   const dirt = new Float32Array(N * N);
-  const CS = 4, CN = SIZE / CS + 1;                      // coarse grid for the expensive base noise
+  const lines = LINE_DEFS.map((d) => makeLine(d, SIZE));
+
+  // calm ground (no rolling noise) round the lines, the hub and the mesa, so jumps sit level
+  const CS = 4, CN = SIZE / CS + 1;
+  const calmIdx = lines.map((L) => new LineIndex(L.pts.filter((_, i) => i % 4 === 0), false, 170, SIZE));
+  const calmAt = (x, z) => {
+    let c = 1 - smoothstep(90, 200, Math.hypot(x - HUB.x, z - HUB.z));
+    for (const I of calmIdx) if (I.near(x, z)) c = Math.max(c, 1 - smoothstep(50, 160, I.hit.d));
+    return c;
+  };
   const coarse = new Float32Array(CN * CN);
-  for (let i = 0; i < CN; i++) for (let j = 0; j < CN; j++) coarse[i * CN + j] = baseHeight(-HALF + j * CS, -HALF + i * CS);
+  for (let i = 0; i < CN; i++) for (let j = 0; j < CN; j++) { const x = -HALF + j * CS, z = -HALF + i * CS; coarse[i * CN + j] = baseHeight(x, z, calmAt(x, z)); }
   const baseAt = (x, z) => {
     const fx = Math.min(Math.max((x + HALF) / CS, 0), CN - 1.0001), fz = Math.min(Math.max((z + HALF) / CS, 0), CN - 1.0001);
     const j = Math.floor(fx), i = Math.floor(fz), tx = fx - j, tz = fz - i, k = i * CN + j;
@@ -194,7 +209,7 @@ export function generate() {
     for (let j = 0; j < N; j++) { const x = -HALF + j; heights[i * N + j] = baseAt(x, z) + fbm(x * 0.09, z * 0.09, 2, 9) * 0.1; }
   }
 
-  // --- 2. paths from the hub (dirt, barely sunk)
+  // --- 2. paths (dirt, barely sunk)
   const paths = PATHS.map((c) => new LineIndex(smoothLine(c, false, 2).pts, false, 9, SIZE));
   for (const p of paths) {
     for (const [x, z] of p.pts) reserve(x - 7, z - 7, x + 7, z + 7);
@@ -210,44 +225,13 @@ export function generate() {
       }
   }
 
-  // --- 3. the ridge (start hill for the mega lines) and a few loose jumps
-  const feat = new Float32Array(N * N);
-  const addFeature = ({ x, z, a, w, p, side, dirtW }) => {
-    side = side ?? Math.max(3, p.h * 1.2);
-    dirtW = dirtW ?? w + side * 0.5;
-    const c = Math.cos(a), s = Math.sin(a);
-    const vMax = Math.max(w + side, dirtW + 3) + 2;
-    const cx = [], cz = [];
-    for (const [u, v] of [[-8, -vMax], [-8, vMax], [p.length + 8, -vMax], [p.length + 8, vMax]]) { cx.push(x + c * u - s * v); cz.push(z + s * u + c * v); }
-    const X0 = Math.min(...cx), X1 = Math.max(...cx), Z0 = Math.min(...cz), Z1 = Math.max(...cz);
-    reserve(X0 - 8, Z0 - 8, X1 + 8, Z1 + 8);
-    for (let i = Math.max(0, Math.floor(Z0 + HALF)); i <= Math.min(N - 1, Math.ceil(Z1 + HALF)); i++) {
-      const zz = -HALF + i;
-      for (let j = Math.max(0, Math.floor(X0 + HALF)); j <= Math.min(N - 1, Math.ceil(X1 + HALF)); j++) {
-        const xx = -HALF + j, k = i * N + j, dx = xx - x, dz = zz - z;
-        const u = dx * c + dz * s, v = Math.abs(-dx * s + dz * c);
-        if (u > 0 && u < p.length) { const hh = p.f(u) * (1 - smoothstep(w, w + side, v)); if (hh > feat[k]) feat[k] = hh; }
-        if (dirtW > 0) {
-          const du = u < -4 ? -4 - u : u > p.length + 4 ? u - p.length - 4 : 0;
-          const dd = 1 - smoothstep(dirtW - 1, dirtW + 2, v + du * 1.5 + fbm(xx * 0.3, zz * 0.3, 2, 34) * 1.3);
-          if (dd > dirt[k]) dirt[k] = dd;
-        }
-      }
-    }
-  };
-  const ridgeP = P([[RIDGE.up, RIDGE.h, 'e']], flat(RIDGE.top, RIDGE.h), [[RIDGE.down, 0, 'e']]);
-  addFeature({ x: RIDGE.x, z: (RIDGE.z0 + RIDGE.z1) / 2, a: 0, w: (RIDGE.z1 - RIDGE.z0) / 2, p: ridgeP, side: 40, dirtW: 0 });
-  for (const f of SCATTER) addFeature({ ...f, w: 5 });
-  for (let k = 0; k < N * N; k++) heights[k] += feat[k];
-
-  // --- 4. the lines
-  const lines = LINE_DEFS.map((d) => makeLine(d, SIZE));
+  // --- 3. the lines
   const g = { heights, road: dirt, N, half: HALF, reserve };
   for (const L of lines) rasterLine(L, g, heightAt);
 
-  // --- 5. hub pad
+  // --- 4. hub pad
   {
-    const r1 = HUB.r + 12, hb = baseAt(HUB.x, HUB.z);
+    const r1 = HUB.r + 14, hb = baseAt(HUB.x, HUB.z);
     reserve(HUB.x - r1 - 10, HUB.z - r1 - 10, HUB.x + r1 + 10, HUB.z + r1 + 10);
     for (let i = Math.floor(HUB.z - r1 + HALF); i <= Math.ceil(HUB.z + r1 + HALF); i++)
       for (let j = Math.floor(HUB.x - r1 + HALF); j <= Math.ceil(HUB.x + r1 + HALF); j++) {
@@ -258,21 +242,7 @@ export function generate() {
       }
   }
 
-  // --- 6. bowl
-  {
-    const B = BOWL, hb = baseAt(B.x, B.z);
-    reserve(B.x - B.out - 6, B.z - B.out - 6, B.x + B.out + 6, B.z + B.out + 6);
-    for (let i = Math.floor(B.z - B.out - 2 + HALF); i <= Math.ceil(B.z + B.out + 2 + HALF); i++)
-      for (let j = Math.floor(B.x - B.out - 2 + HALF); j <= Math.ceil(B.x + B.out + 2 + HALF); j++) {
-        const x = -HALF + j, z = -HALF + i, k = i * N + j;
-        const r = Math.hypot(x - B.x, z - B.z);
-        if (r > B.out + 2) continue;
-        heights[k] = lerp(heights[k], hb + bowlProfile(r), 1 - smoothstep(B.rim, B.out + 2, r));
-        dirt[k] = Math.max(dirt[k], 1 - smoothstep(B.wall - 4, B.rim + fbm(x * 0.2, z * 0.2, 2, 38) * 5, r));
-      }
-  }
-
-  // --- 7. wooden ramp pads
+  // --- 5. wooden ramp pads
   for (const r of WOOD_RAMPS) {
     const c = Math.cos(r.a), s = Math.sin(r.a);
     reserve(r.x - 16, r.z - 16, r.x + 16, r.z + 16);
@@ -285,10 +255,8 @@ export function generate() {
         dirt[k] = Math.max(dirt[k], w * 0.85);
       }
   }
-
-  // keep the ridge and park free of trees
-  reserve(RIDGE.x - 10, RIDGE.z0 - 30, 500, RIDGE.z1 + 30);
-  reserve(-400, -460, -110, -30);
+  // the mesa top stays clear
+  reserve(MESA.x - MESA.top, MESA.z - MESA.top, MESA.x + MESA.top, MESA.z + MESA.top);
 
   const gridIndex = (x, z) => {
     const j = Math.round(x + HALF), i = Math.round(z + HALF);
@@ -298,8 +266,9 @@ export function generate() {
     const j = Math.floor((x + HALF) / RS), i = Math.floor((z + HALF) / RS);
     return i < 0 || j < 0 || i >= RN || j >= RN || reserved[i * RN + j] === 1;
   };
-  const spawn = { x: HUB.x, z: HUB.z + 8, heading: Math.PI };       // facing north
+  const spawn = { x: HUB.x, z: HUB.z + 10, heading: Math.PI };       // facing north
   spawn.y = heightAt(spawn.x, spawn.z) + 1;
 
   return { heights, dirt, heightAt, gridIndex, isReserved, lines, paths, spawn, baseAt, time: performance.now() - t0 };
 }
+

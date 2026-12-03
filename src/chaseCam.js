@@ -1,4 +1,5 @@
 // Chase camera (from behind) and roof camera (sitting on the roof looking down over the bonnet).
+// Drag the mouse to look around; let go and the view eases back behind the car.
 import * as THREE from 'three';
 
 let MODES = [];
@@ -11,6 +12,28 @@ export class ChaseCamera {
     this.yaw = 0;
     this.pos = new THREE.Vector3();
     this.first = true;
+    this.lookYaw = 0; this.lookPitch = 0;   // free look offsets (radians)
+    this.held = false; this.idle = 0;
+  }
+
+  // free look: dx/dy in pixels while the mouse is dragged
+  drag(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    this.held = true; this.idle = 0;
+    this.lookYaw -= dx * 0.006;
+    this.lookPitch = THREE.MathUtils.clamp(this.lookPitch + dy * 0.005, -0.9, 1.1);
+  }
+  release() { this.held = false; }
+
+  // after letting go, wait a moment then ease back to the normal view
+  relax(dt) {
+    this.lookYaw = Math.atan2(Math.sin(this.lookYaw), Math.cos(this.lookYaw));
+    if (this.held) return;
+    this.idle += dt;
+    if (this.idle < 0.6) return;
+    const k = Math.exp(-dt * 4);
+    this.lookYaw *= k; this.lookPitch *= k;
+    if (Math.abs(this.lookYaw) < 1e-3 && Math.abs(this.lookPitch) < 1e-3) this.lookYaw = this.lookPitch = 0;
   }
 
   // camera distances come from each vehicle's spec
@@ -25,7 +48,7 @@ export class ChaseCamera {
     this.first = true;
   }
 
-  setMode(m) { this.mode = m; this.first = true; }
+  setMode(m) { this.mode = m; this.first = true; this.lookYaw = this.lookPitch = 0; }
 
   snap() { this.first = true; }
 
@@ -33,11 +56,17 @@ export class ChaseCamera {
     const m = MODES[this.mode];
     const cam = this.camera;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(carQuat);
+    this.relax(dt);
 
     if (m.roof) {
       // fixed to the car, with a touch of smoothing on the rotation so bumps don't shake you
       const p = new THREE.Vector3(...m.roof).applyQuaternion(carQuat).add(carPos);
-      const look = new THREE.Vector3(...m.look).applyQuaternion(carQuat).add(carPos);
+      const dir = new THREE.Vector3(m.look[0] - m.roof[0], m.look[1] - m.roof[1], m.look[2] - m.roof[2]);
+      if (this.lookYaw || this.lookPitch) {
+        dir.applyAxisAngle(_x, THREE.MathUtils.clamp(-this.lookPitch * 0.8, -0.6, 0.9));
+        dir.applyAxisAngle(_y, this.lookYaw);
+      }
+      const look = dir.applyQuaternion(carQuat).add(p);
       cam.position.copy(p);
       const prev = cam.quaternion.clone();
       cam.lookAt(look);
@@ -75,6 +104,15 @@ export class ChaseCamera {
     if (off.length() > maxD) this.pos.copy(carPos).addScaledVector(off.normalize(), maxD);
 
     cam.position.copy(this.pos);
+    if (this.lookYaw || this.lookPitch) {
+      // free look: swing the camera round the car (same distance), never into the ground
+      const off = this.pos.clone().sub(carPos), r = off.length();
+      const yaw = Math.atan2(off.x, off.z) + this.lookYaw;
+      const el = THREE.MathUtils.clamp(Math.atan2(off.y, Math.hypot(off.x, off.z)) + this.lookPitch, -0.1, 1.35);
+      cam.position.set(carPos.x + Math.sin(yaw) * Math.cos(el) * r, carPos.y + Math.sin(el) * r, carPos.z + Math.cos(yaw) * Math.cos(el) * r);
+      const g = this.heightAt(cam.position.x, cam.position.z) + 0.6;
+      if (cam.position.y < g) cam.position.y = g;
+    }
     cam.lookAt(carPos.x, carPos.y + m.look, carPos.z);
     this.fov(dt, speed);
   }
@@ -89,6 +127,7 @@ export class ChaseCamera {
 // roof camera: finds the roof by scanning the model's top outline down the middle,
 // sits just above the front of the roof and tilts down so the bonnet and nose fill
 // the bottom of the screen with the road ahead filling the rest
+const _x = new THREE.Vector3(1, 0, 0), _y = new THREE.Vector3(0, 1, 0);
 const _ray = new THREE.Raycaster(), _o = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 function roofMode(box, len, midZ, model, pov) {
   const h = box.max.y - box.min.y;

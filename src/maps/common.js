@@ -9,8 +9,9 @@ import { finishAt } from './lines.js';
 
 export const TILE = 192;
 
-export function createMapKit({ group, heights, N, size, low }) {
-  const HALF = size / 2, TN = size / TILE;
+export function createMapKit({ group, heights, N, size, low, tile = TILE }) {
+  const HALF = size / 2, TN = size / tile;
+  const TILE = tile;            // terrain tile size (must divide the map size)
   const Hg = (j, i) => heights[Math.min(N - 1, Math.max(0, i)) * N + Math.min(N - 1, Math.max(0, j))];
   const slopeAt = (j, i) => {
     const nx = -(Hg(j + 1, i) - Hg(j - 1, i)) / 2, nz = -(Hg(j, i + 1) - Hg(j, i - 1)) / 2;
@@ -36,7 +37,7 @@ export function createMapKit({ group, heights, N, size, low }) {
   // splat(x, z, k, slope, out) fills out[0..2] for the terrain shader.
   const terrainTiles = [];
   let nearTerrain = 300;
-  function buildTerrain(material, splat, { nearStep = low ? 3 : 2, farStep = 8, near = low ? 230 : 330 } = {}) {
+  function buildTerrain(material, splat, { nearStep = low && TILE % 3 === 0 ? 3 : 2, farStep = 8, near = low ? 230 : 330 } = {}) {
     nearTerrain = near;
     const sp = [0, 0, 0];
     const tileMesh = (tx, tz, step) => {
@@ -227,7 +228,7 @@ export function createMapKit({ group, heights, N, size, low }) {
     return bales;
   }
 
-  return { HALF, TN, Hg, lineGates, slopeAt, slopeXZ, tileOf, tileCentre, buildTerrain, instanceByTile, update, banner, woodRamps, hayBales };
+  return { HALF, TN, TILE, Hg, lineGates, slopeAt, slopeXZ, tileOf, tileCentre, buildTerrain, instanceByTile, update, banner, woodRamps, hayBales };
 }
 
 // ---------------------------------------------------------------- geometry helpers

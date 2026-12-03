@@ -10,7 +10,8 @@ export class FlyCamera {
     this.keys = new Set();
     this.vel = new THREE.Vector3();
 
-    dom.addEventListener('click', () => dom.requestPointerLock?.());
+    this.active = false;   // only grab the mouse while the fly camera is in use
+    dom.addEventListener('click', () => { if (this.active) dom.requestPointerLock?.(); });
     document.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== dom) return;
       this.yaw -= e.movementX * 0.0022;

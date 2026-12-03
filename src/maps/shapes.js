@@ -98,3 +98,46 @@ export function smoothLine(ctrl, closed, spacing) {
   return { curve, pts };
 }
 
+
+// ---------------------------------------------------------------- jump sequences
+// Builds one long profile for a straight stretch of line: run-ups, tables, real gaps (with a
+// pit you fall into if you come up short), step-ups, step-downs and drops. Heights are relative
+// to the track bed; `lvl` is the current deck level (a step-up raises it, a step-down lowers it).
+// Every gap is recorded in `marks` (lip and landing edge) so tools can measure and tune them.
+export class Seq {
+  constructor() { this.segs = []; this.lvl = 0; this.u = 0; this.marks = []; this.jumps = 0; }
+  seg(len, h, k = 'e') { if (len > 0) { this.segs.push([len, h, k]); this.u += len; } this.lvl = h; return this; }
+  run(len) { return this.seg(len, this.lvl, 'l'); }
+  // smooth change of level (a ramp road up or down)
+  to(len, h) { return this.seg(len, h, 'e'); }
+  rollers(n, w, h) { const b = this.lvl; for (let i = 0; i < n; i++) this.seg(w / 2, b + h).seg(w / 2, b); this.jumps += 0; return this; }
+  // table: kicker up h, flat top, long landing back down to the level
+  table({ h, k = 5.5 * h, top = 5 * h, land = 11 * h }) {
+    const b = this.lvl; this.jumps++;
+    return this.seg(k, b + h, 'q').seg(top, b + h, 'l').seg(land, b, 'r');
+  }
+  // a real gap. gap = lip to landing edge. pit = how far below the run-in level the gap floor is.
+  // up = landing deck height above the lip (step-up), negative for a step-down.
+  // after = level once you're down the landing (default: back to where you started)
+  gap({ h, k = 6.5 * h, gap, pit = 3, up = 0, deck = 3, land, after = this.lvl, name = '', tune = null }) {
+    const b = this.lvl, lip = b + h, floor = b - pit, deckH = lip + up;
+    const back = Math.max(3, (lip - floor) * 0.75), face = Math.max(3, (deckH - floor) * 0.75);
+    const mid = Math.max(0, gap - back - face);
+    this.seg(k, lip, 'q');
+    const lipU = this.u;
+    this.seg(back, floor, 'e').seg(mid, floor, 'l').seg(face, deckH, 'e');
+    const edgeU = this.u;
+    // long landings: a fast car on a gap sized for slow ones flies a long way past the edge
+    land = land ?? Math.max(36, gap * 0.7, (deckH - after) * 6 + 12);
+    this.seg(deck, deckH, 'l').seg(land, after, 'r');
+    this.marks.push({ name, lipU, edgeU, lipH: lip, deckH, gap: edgeU - lipU, tune });
+    this.jumps++;
+    return this;
+  }
+  profile() {
+    if (Math.abs(this.lvl) > 1e-6) this.to(Math.max(20, Math.abs(this.lvl) * 6), 0);
+    const p = profile(this.segs);
+    p.marks = this.marks; p.jumps = this.jumps;
+    return p;
+  }
+}

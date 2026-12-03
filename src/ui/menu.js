@@ -5,7 +5,7 @@ const $ = (html) => { const t = document.createElement('template'); t.innerHTML 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const MAPS = [
-  { id: 'green', name: 'Green Field', desc: '7 lines: flow, big air, mega drops, hills and a loop', available: true },
+  { id: 'green', name: 'Green Field', desc: '5 long lines: huge gaps, step-ups, hips and a mesa drop', available: true },
   { id: 'canyon', name: 'Canyon Jump', desc: '5 lines: gaps over the canyon, the mesa and the riverbed', available: true },
   { id: 'snow', name: 'Snow Mountain', desc: '6 lines: big ski jumps, a crevasse gap and an ice lake', available: true },
 ];
@@ -147,11 +147,13 @@ export function createUI(on) {
         <button class="btn primary" id="l-ride">Ride this line</button>
         <button class="arrow" id="l-next" aria-label="Next">›</button>
         <div class="count" id="l-count"></div>
+        <button class="link" id="l-free">or just free drive</button>
       </div>
     </div>`));
   linesEl.querySelector('#l-prev').onclick = () => on.lineStep(-1);
   linesEl.querySelector('#l-next').onclick = () => on.lineStep(1);
   linesEl.querySelector('#l-ride').onclick = () => on.lineRide();
+  linesEl.querySelector('#l-free').onclick = () => on.freeDrive();
 
   root.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => on.back(); });
 
