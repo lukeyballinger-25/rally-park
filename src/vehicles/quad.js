@@ -173,5 +173,7 @@ export function buildQuad(spec, livery = QUAD_LIVERY, envMap = null) {
   }
   update();
 
-  return { root, body, wheels, update };
+  // first person: from the rider's eyes (the head is hidden so it doesn't block the view)
+  const eye = new THREE.Object3D(); eye.position.set(0, 0.1, -0.08); rider.head.add(eye);
+  return { root, body, wheels, update, cockpit: { eye, hide: [rider.head, rider.brace, rider.neck, rider.torso], pitch: -0.42, fov: 84 } };
 }

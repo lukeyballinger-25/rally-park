@@ -107,14 +107,15 @@ export class Weather {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, fog: false,
         uniforms: { time: { value: 0 }, center: { value: new THREE.Vector3() }, box: { value: BOX }, vel: { value: new THREE.Vector3() },
-          amount: { value: 0 }, color: { value: new THREE.Color() }, size: { value: 1 }, alpha: { value: 0.5 }, streak: { value: 0.05 } },
+          amount: { value: 0 }, color: { value: new THREE.Color() }, size: { value: 1 }, alpha: { value: 0.5 }, streak: { value: 0.05 }, shelter: { value: 0 } },
         vertexShader: `
-          attribute vec4 seed; uniform float time, amount, size, streak; uniform vec3 center, box, vel; varying float vA;
+          attribute vec4 seed; uniform float time, amount, size, streak, shelter; uniform vec3 center, box, vel; varying float vA;
           void main() {
             vec3 p = seed.xyz * box + vel * time * (0.85 + 0.3 * seed.y);
             p = mod(p - center + box * 0.5, box) - box * 0.5 + center;
             ${lines ? 'p -= vel * streak * seed.w; p.y += sin(time * 2.0 + seed.z * 30.0) * 0.4 * step(abs(vel.y), 5.0);' : 'p.x += sin(time * 1.3 + seed.x * 40.0) * 0.6; p.z += cos(time * 1.1 + seed.z * 40.0) * 0.6;'}
             vA = step(seed.${lines ? 'x' : 'w'}, amount) * (1.0 - smoothstep(0.3, 0.5, length((p - center) / box)));
+            vA *= step(shelter, length(p - center));               // none inside the car you're sitting in
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
             gl_Position = projectionMatrix * mv;
             gl_PointSize = clamp(size * 300.0 / max(1.0, -mv.z), 1.0, 4.5);
@@ -225,6 +226,7 @@ export class Weather {
       const u = obj.material.uniforms;
       u.time.value = t % 1000;
       u.center.value.copy(camPos);
+      u.shelter.value = this.shelter || 0;
       u.amount.value = A * Math.min(1, (T.count ?? 1) / 1.8);
       const w = T.wind;
       if (k === 'rain') { u.vel.value.set(w * 0.7, -26, w * 0.3); u.streak.value = 0.045; }

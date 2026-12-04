@@ -4,7 +4,7 @@
 // suspension pieces follow the wheels every frame.
 // Local axes: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 const ZMIN = -0.95, ZMAX = 2.78, BED_END = -2.86;
 const WS_BASE = 0.58, ROOF_F = -0.06, ROOF_B = -0.84, HATCH_BASE = -0.93;
@@ -106,6 +106,7 @@ export function buildTrophyTruck(spec, livery = TRUCK_LIVERY, envMap = null) {
   const shell = new THREE.Mesh(loftGeometry(Z, section, classify, 6, M.paint, M.paint), [paint, stripe, accent, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
   add(new THREE.PlaneGeometry(1.25, 0.34), glass, 0, roofY(-0.7) - 0.3, ZMIN - 0.004).rotation.y = Math.PI; // rear cab window
 
   // --- open bed: floor, sides with big rear wheel openings, low tailgate
@@ -214,6 +215,8 @@ export function buildTrophyTruck(spec, livery = TRUCK_LIVERY, envMap = null) {
     add(box(0.48, 0.12, 0.5), seatMat, sx, 0.24, -0.35);
     add(box(0.48, 0.65, 0.12), seatMat, sx, 0.58, -0.63).rotation.x = -0.15;
   }
+  const steer = steeringWheel(body, 0.36, 0.84, 0.16, -0.5, cabinMat);
+  const eye = eyeAt(body, 0.36, 1.1, -0.4);
   for (const sx of [-1, 1]) {
     tube([sx * 0.66, 0.15, -0.8], [sx * 0.66, ROOF_Y - 0.06, -0.8]);
     tube([sx * 0.66, ROOF_Y - 0.06, -0.8], [sx * 0.66, ROOF_Y - 0.06, -0.05]);
@@ -280,5 +283,5 @@ export function buildTrophyTruck(spec, livery = TRUCK_LIVERY, envMap = null) {
     setLink(sh.spring, top.clone().lerp(bottom, 0.08), top.clone().lerp(bottom, 0.5));
   }
 
-  return { root, body, wheels, update };
+  return { root, body, wheels, update, cockpit: { eye, wheel: steer, hide: [] } };
 }

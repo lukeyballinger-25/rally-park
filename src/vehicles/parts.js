@@ -251,3 +251,48 @@ export function setLink(m, a, b) {
   m.quaternion.setFromUnitVectors(UP, tmpB.sub(tmpA).divideScalar(len));
   m.scale.set(1, len, 1);
 }
+
+// ---------------------------------------------------------------- first-person cockpit bits
+// A steering wheel on a tilted column. Returns the part that turns: set its rotation.z to steer.
+export function steeringWheel(parent, x, y, z, tilt, mat, r = 0.17) {
+  const column = new THREE.Group();
+  column.position.set(x, y, z); column.rotation.x = tilt;
+  parent.add(column);
+  const spin = new THREE.Group();
+  column.add(spin);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.022, 8, 28), mat);
+  rim.castShadow = true;
+  spin.add(rim);
+  for (const a of [Math.PI / 2, Math.PI / 2 + 2.1, Math.PI / 2 - 2.1]) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.03, r * 0.9, 0.016), mat);
+    sp.position.set(Math.cos(a) * r * 0.45, -Math.sin(a) * r * 0.45, 0); sp.rotation.z = Math.PI / 2 - a;
+    spin.add(sp);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 14).rotateX(Math.PI / 2), mat);
+  spin.add(hub);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 8).rotateX(Math.PI / 2).translate(0, 0, 0.17), mat);
+  column.add(shaft);
+  return spin;
+}
+
+// The inside of a car body. Bodies are only drawn from outside, so from the driver's seat the roof
+// and pillars would vanish; this draws the same shape from inside in dark trim (windows left clear).
+export function cockpitSkin(shell, glassIndex = 3, color = 0x4a4a50) {
+  const trim = new THREE.MeshStandardMaterial({ color, roughness: 0.92, side: THREE.BackSide });
+  const none = new THREE.MeshBasicMaterial({ visible: false });
+  const mats = Array.isArray(shell.material) ? shell.material.map((_, i) => (i === glassIndex ? none : trim)) : trim;
+  const skin = new THREE.Mesh(shell.geometry, mats);
+  skin.position.copy(shell.position); skin.rotation.copy(shell.rotation); skin.scale.copy(shell.scale);
+  skin.receiveShadow = true;
+  skin.userData.cockpitSkin = true;
+  shell.parent.add(skin);
+  return skin;
+}
+
+// where the driver's eyes are
+export function eyeAt(parent, x, y, z) {
+  const eye = new THREE.Object3D();
+  eye.position.set(x, y, z);
+  parent.add(eye);
+  return eye;
+}

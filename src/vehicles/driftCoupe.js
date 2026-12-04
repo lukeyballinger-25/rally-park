@@ -2,7 +2,7 @@
 // front lip, side skirts, round tail lights, cambered rear wheels on bronze deep-dish rims.
 // Local axes: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 const ZMIN = -2.2, ZMAX = 2.24;
 const WS_BASE = 0.72, ROOF_F = 0.0, ROOF_B = -0.92, HATCH_BASE = -1.5;
@@ -92,6 +92,7 @@ export function buildDriftCoupe(spec, livery = DRIFT_LIVERY, envMap = null) {
   const shell = new THREE.Mesh(loftGeometry(Z, section, classify, 6, M.paint, M.paint), [paint, stripe, paint, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
 
   // --- interior: bucket seats, cage, wheel
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1e, roughness: 0.8 });
@@ -101,7 +102,8 @@ export function buildDriftCoupe(spec, livery = DRIFT_LIVERY, envMap = null) {
     add(new THREE.BoxGeometry(0.42, 0.1, 0.46), seatMat, s * 0.32, -0.04, -0.28);
     add(new THREE.BoxGeometry(0.42, 0.52, 0.1), new THREE.MeshStandardMaterial({ color: L.stripe, roughness: 0.7 }), s * 0.32, 0.2, -0.53).rotation.x = -0.25;
   });
-  const sw = add(new THREE.TorusGeometry(0.16, 0.02, 8, 22), seatMat, 0.32, 0.3, 0.3); sw.rotation.x = -0.4;
+  const steer = steeringWheel(body, 0.32, 0.3, 0.3, -0.4, seatMat, 0.16);
+  const eye = eyeAt(body, 0.32, 0.47, -0.3);
   const cage = env(new THREE.MeshStandardMaterial({ color: 0x2a2a2d, roughness: 0.4, metalness: 0.5 }), 0.5);
   const T = (a, b, r = 0.02) => { const o = linkMesh(r, cage); setLink(o, new THREE.Vector3(...a), new THREE.Vector3(...b)); body.add(o); };
   both((s) => { T([s * 0.56, -0.1, -0.75], [s * 0.54, 0.6, -0.75]); T([s * 0.54, 0.6, -0.75], [s * 0.54, 0.62, 0.0]); });
@@ -171,5 +173,5 @@ export function buildDriftCoupe(spec, livery = DRIFT_LIVERY, envMap = null) {
     wheels[1].steer.rotation.z = -0.03;
   }
   update();
-  return { root, body, wheels, update };
+  return { root, body, wheels, update, cockpit: { eye, wheel: steer, hide: [] } };
 }

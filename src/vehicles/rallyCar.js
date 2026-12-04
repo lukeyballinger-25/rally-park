@@ -7,7 +7,7 @@
 //
 // Local axes match the physics: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 // ---------------------------------------------------------------- body shape
 const ZMIN = -2.06, ZMAX = 2.1;
@@ -122,6 +122,7 @@ export function buildRallyCar(spec, livery = RALLY_LIVERY, envMap = null) {
   const shell = new THREE.Mesh(buildShell(), [paint, stripe, accent, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
 
   const add = (geo, mat, x, y, z, parent = body) => {
     const m = new THREE.Mesh(geo, mat);
@@ -143,8 +144,8 @@ export function buildRallyCar(spec, livery = RALLY_LIVERY, envMap = null) {
     const back = add(box(0.45, 0.58, 0.12), seatMat, sx, 0.38, -0.55);
     back.rotation.x = -0.18;
   }
-  const wheelRing = add(new THREE.TorusGeometry(0.17, 0.022, 8, 20), cabinMat, 0.33, 0.43, 0.32);
-  wheelRing.rotation.x = -0.35;
+  const steer = steeringWheel(body, 0.33, 0.43, 0.32, -0.35, cabinMat);
+  const eye = eyeAt(body, 0.33, 0.66, -0.32);
   const tube = (a, b) => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
     const len = A.distanceTo(B);
@@ -246,5 +247,5 @@ export function buildRallyCar(spec, livery = RALLY_LIVERY, envMap = null) {
   // --- wheels: knobbly gravel tyres, 6-spoke rims, discs + calipers
   const wheels = makeWheels(root, { radius: spec.wheels.radius, width: 0.27, rimRadius: 0.235, spokes: 6, rimColor: L.rim, envMap });
 
-  return { root, body, wheels };
+  return { root, body, wheels, cockpit: { eye, wheel: steer, hide: [] } };
 }

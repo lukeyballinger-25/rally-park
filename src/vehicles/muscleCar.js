@@ -3,7 +3,7 @@
 // Local axes: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 const ZMIN = -2.3, ZMAX = 2.36;
 const WS_BASE = 0.52, ROOF_F = -0.18, ROOF_B = -0.95, HATCH_BASE = -1.82;
@@ -89,6 +89,7 @@ export function buildMuscleCar(spec, livery = MUSCLE_LIVERY, envMap = null) {
   const shell = new THREE.Mesh(loftGeometry(Z, section, classify, 6, M.paint, M.paint), [paint, stripeMat, paint, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
 
   // --- twin racing stripes (follow the top line)
   const ribbon = (x, z0, z1) => {
@@ -147,9 +148,10 @@ export function buildMuscleCar(spec, livery = MUSCLE_LIVERY, envMap = null) {
   add(new THREE.BoxGeometry(1.45, 0.04, 1.8), seatMat, 0, -0.12, -0.45);
   add(new THREE.BoxGeometry(1.4, 0.16, 0.3), seatMat, 0, 0.28, 0.32);
   both((s) => { add(new THREE.BoxGeometry(0.5, 0.1, 0.5), seatMat, s * 0.33, -0.04, -0.4); add(new THREE.BoxGeometry(0.5, 0.5, 0.1), seatMat, s * 0.33, 0.2, -0.68).rotation.x = -0.25; });
-  const sw = add(new THREE.TorusGeometry(0.18, 0.018, 8, 22), chrome, 0.33, 0.36, 0.1); sw.rotation.x = -0.45;
+  const steer = steeringWheel(body, 0.33, 0.31, 0.12, -0.45, chrome, 0.16);
+  const eye = eyeAt(body, 0.33, 0.58, -0.44);
 
   // --- wheels: chrome 5-spoke, chunky rears
   const wheels = makeWheels(root, { radius: spec.wheels.radius, width: 0.25, rimRadius: 0.23, spokes: 5, rimColor: L.rim, envMap, knobs: 50, rear: { width: 0.31 } });
-  return { root, body, wheels };
+  return { root, body, wheels, cockpit: { eye, wheel: steer, hide: [] } };
 }

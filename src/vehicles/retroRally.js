@@ -2,7 +2,7 @@
 // louvred rear window, big wing, gold wheels and a two-tone retro livery. Built in code.
 // Local axes: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, numberTexture, stripTexture, makeWheels, linkMesh, setLink, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 const ZMIN = -1.95, ZMAX = 1.98;
 const WS_BASE = 0.7, ROOF_F = 0.0, ROOF_B = -0.72, HATCH_BASE = -1.55;
@@ -102,6 +102,7 @@ export function buildRetroRally(spec, livery = RETRO_LIVERY, envMap = null) {
   const shell = new THREE.Mesh(loftGeometry(Z, section, classify, 6, M.accent, M.accent, true), [paint, stripe, accent, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
 
   // --- interior + roll cage
   const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1f, roughness: 0.9 });
@@ -113,6 +114,8 @@ export function buildRetroRally(spec, livery = RETRO_LIVERY, envMap = null) {
     add(box(0.44, 0.12, 0.48), seatMat, sx, 0.05, -0.25);
     add(box(0.44, 0.55, 0.12), seatMat, sx, 0.33, -0.52).rotation.x = -0.18;
   }
+  const steer = steeringWheel(body, 0.32, 0.37, 0.3, -0.4, cabinMat, 0.16);
+  const eye = eyeAt(body, 0.32, 0.64, -0.3);
   const tube = (a, b, r = 0.022, mat = cageMat) => { const m = linkMesh(r, mat); setLink(m, new THREE.Vector3(...a), new THREE.Vector3(...b)); body.add(m); };
   for (const sx of [-1, 1]) {
     tube([sx * 0.56, -0.02, -0.72], [sx * 0.55, 0.7, -0.72]);
@@ -184,12 +187,12 @@ export function buildRetroRally(spec, livery = RETRO_LIVERY, envMap = null) {
   add(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 14).rotateX(Math.PI / 2), chrome, 0.48, floorY(ZMIN) + 0.02, ZMIN - 0.05);
 
   // roof scoop + mud flaps
-  add(box(0.42, 0.08, 0.36), trim, 0, ROOF_Y + 0.05, 0.12);
+  add(box(0.42, 0.08, 0.36), trim, 0, ROOF_Y + 0.05, -0.2);
   const flapMat = new THREE.MeshStandardMaterial({ color: L.stripe, roughness: 0.8, side: THREE.DoubleSide });
   for (const wz of WHEEL_Z) for (const sx of [-1, 1]) add(new THREE.PlaneGeometry(0.34, 0.3), flapMat, sx * 0.76, -0.47, wz - 0.46);
 
   // --- wheels: gold 8-spoke
   const wheels = makeWheels(root, { radius: spec.wheels.radius, width: 0.25, rimRadius: 0.23, spokes: 8, rimColor: L.gold, envMap });
 
-  return { root, body, wheels };
+  return { root, body, wheels, cockpit: { eye, wheel: steer, hide: [] } };
 }

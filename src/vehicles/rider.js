@@ -209,5 +209,5 @@ export function makeRider(colors = {}) {
     }
   }
 
-  return { group, update };
+  return { group, update, head, brace, torso, neck };
 }

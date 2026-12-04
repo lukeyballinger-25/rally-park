@@ -4,7 +4,7 @@
 // Local axes: +z forward, +y up, +x left. Origin = physics body origin.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { clamp01, sstep, lerp, loftGeometry, slicePositions, stripTexture, makeWheels, linkMesh, setLink } from './parts.js';
+import { clamp01, sstep, lerp, loftGeometry, slicePositions, stripTexture, makeWheels, linkMesh, setLink, steeringWheel, cockpitSkin, eyeAt } from './parts.js';
 
 const ZMIN = -0.78, ZMAX = 2.15, BED_END = -2.1;
 const WS_BASE = 0.55, ROOF_F = 0.02, ROOF_B = -0.62, HATCH_BASE = -0.72;
@@ -103,7 +103,21 @@ export function buildMonsterTruck(spec, livery = MONSTER_LIVERY, envMap = null) 
   const shell = new THREE.Mesh(loftGeometry(Z, section, classify, 6, M.paint, M.paint), [paint, stripe, paint, glass, trim, under]);
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
+  cockpitSkin(shell);                                                 // the inside of the body, for first person
   add(new THREE.PlaneGeometry(1.4, 0.42), glass, 0, ROOF_Y - 0.36, ZMIN - 0.004).rotation.y = Math.PI;
+
+  // --- cab interior: seats, dash, wheel (seen through the glass, and from the driver's seat)
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d1d20, roughness: 0.8 });
+  add(new THREE.BoxGeometry(1.8, 0.04, 1.25), trim, 0, FLOOR + 0.05, -0.12);
+  add(new THREE.BoxGeometry(1.8, 0.24, 0.3), trim, 0, 1.12, 0.42);
+  add(new THREE.BoxGeometry(0.42, 0.04, 0.14), stripe, 0.42, 1.245, 0.36);              // gauge strip
+  both((s) => {
+    add(new THREE.BoxGeometry(0.5, 0.12, 0.5), seatMat, s * 0.42, 0.72, -0.3);
+    add(new THREE.BoxGeometry(0.5, 0.64, 0.12), seatMat, s * 0.42, 1.04, -0.58).rotation.x = -0.15;
+  });
+  T([0.86, 0.6, -0.68], [0.86, 1.82, -0.68], 0.035); T([-0.86, 0.6, -0.68], [-0.86, 1.82, -0.68], 0.035); T([-0.86, 1.82, -0.68], [0.86, 1.82, -0.68], 0.035);
+  const steer = steeringWheel(body, 0.42, 1.2, 0.2, -0.5, trim);
+  const eye = eyeAt(body, 0.42, 1.55, -0.3);
 
   // --- open bed
   add(new THREE.BoxGeometry(1.9, 0.06, ZMIN - BED_END), trim, 0, FLOOR + 0.12, (ZMIN + BED_END) / 2);
@@ -196,5 +210,5 @@ export function buildMonsterTruck(spec, livery = MONSTER_LIVERY, envMap = null) 
     }
   }
   update();
-  return { root, body, wheels, update };
+  return { root, body, wheels, update, cockpit: { eye, wheel: steer, hide: [] } };
 }

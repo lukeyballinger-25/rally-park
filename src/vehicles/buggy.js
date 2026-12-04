@@ -184,5 +184,7 @@ export function buildBuggy(spec, livery = BUGGY_LIVERY, envMap = null) {
     });
   }
   update();
-  return { root, body, wheels, update };
+  // first person: from the driver's eyes (the head is hidden so it doesn't block the view)
+  const eye = new THREE.Object3D(); eye.position.set(0, 0.06, -0.08); driver.head.add(eye);
+  return { root, body, wheels, update, cockpit: { eye, hide: [driver.head, driver.brace, driver.neck], pitch: -0.12 } };
 }

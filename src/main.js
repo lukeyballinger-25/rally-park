@@ -251,6 +251,7 @@ function ghostModel(id) {
   vis.root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = false;
+    if (o.userData.cockpitSkin) { o.visible = false; return; }        // see-through ghost: no inside
     const fade = (m) => { m = m.clone(); m.transparent = true; m.opacity = 0.35; m.depthWrite = false; return m; };
     o.material = Array.isArray(o.material) ? o.material.map(fade) : fade(o.material);
   });
@@ -357,7 +358,7 @@ function spawnVehicle(idx, pos, yaw) {
   carVis = def.build(spec, undefined, envMap);
   scene.add(carVis.root);
   audio.setVehicle(def.sound, def.id);
-  chase?.setVehicle(spec.camera, new THREE.Box3().setFromObject(carVis.root), carVis.root);
+  chase?.setVehicle(spec.camera, new THREE.Box3().setFromObject(carVis.root), carVis.root, carVis.cockpit && { ...carVis.cockpit, frame: carVis.body });
   chase?.snap();
   localStorage.setItem('rp-vehicle', def.id);
   capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
@@ -376,8 +377,8 @@ const chase = new ChaseCamera(camera, camGround);
 const fly = new FlyCamera(camera, renderer.domElement, map.heightAt);
 const cine = new CinematicCamera(camera, camGround, map.trees);
 let flying = false;
-// C cycles: chase → roof → cinematic
-const CAM_NAMES = ['Chase cam', 'Roof cam', 'Cinematic'];
+// C cycles: chase → first person → cinematic
+const CAM_NAMES = ['Chase cam', 'First person', 'Cinematic'];
 let camMode = Math.min(2, +localStorage.getItem('rp-cam') || 0);
 const camLabel = document.getElementById('camlabel');
 let camLabelT = 0;
@@ -385,6 +386,7 @@ function setCam(m, announce = true) {
   camMode = m;
   localStorage.setItem('rp-cam', m);
   if (m < 2) chase.setMode(m); else cine.reset();
+  if (m !== 1 && camera.near !== 0.1) { camera.near = 0.1; camera.updateProjectionMatrix(); }   // first person pulls it in close
   if (announce) { camLabel.textContent = CAM_NAMES[m]; camLabel.classList.add('show'); clearTimeout(camLabelT); camLabelT = setTimeout(() => camLabel.classList.remove('show'), 1300); }
   if (announce) { localStorage.setItem('rp-cam-tip', '1'); renderControls(); }   // they've found C: no tip needed
 }
@@ -524,6 +526,14 @@ function updateLean(dt) {
   carVis.body.rotation.set(lean.pitch, 0, lean.roll);
   // vehicle-specific animation (suspension arms, rider)
   carVis.update?.({ dt, steer: car.steerAngle, accL: lean.accL, air: car.airTime > 0.15, throttle: car.input.throttle, brake: car.input.brake });
+  // cockpit: the steering wheel turns with the front wheels; in first person the driver's head is hidden
+  const cp = carVis.cockpit;
+  if (cp) {
+    if (cp.wheel) cp.wheel.rotation.z = -(car.steerAngle ?? 0) * 3.2;
+    const fp = state === 'playing' && camMode === 1 && !flying;
+    for (const o of cp.hide || []) o.visible = !fp;
+    weather.shelter = fp && !cp.hide?.length ? 1.7 : 0;                 // closed cab: no rain inside it
+  }
 }
 
 const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
@@ -853,7 +863,7 @@ function renderControls() {
     <div class="c-head"><span>Controls</span><span class="c-hide">${k('H')} hide</span></div>
     ${row('<kbd class="wide">W A S D</kbd>', 'Drive')}
     ${row(k('Space'), 'Handbrake')}
-    ${row(k('C'), `Camera: <b>${['Chase', 'Roof', 'Cinematic'][camMode]}</b>`, 'c-cam')}
+    ${row(k('C'), `Camera: <b>${['Chase', 'First person', 'Cinematic'][camMode]}</b>`, 'c-cam')}
     ${row(k('R'), map.lines.length ? 'Restart line' : 'Reset car')}
     ${row(k('E'), 'Horn')}
     ${row('<kbd class="wide">Drag</kbd>', 'Look around')}

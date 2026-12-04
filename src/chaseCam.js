@@ -1,4 +1,4 @@
-// Chase camera (from behind) and roof camera (sitting on the roof looking down over the bonnet).
+// Chase camera (from behind) and first-person camera (from the driver's eyes).
 // Drag the mouse to look around; let go and the view eases back behind the car.
 import * as THREE from 'three';
 
@@ -37,12 +37,13 @@ export class ChaseCamera {
   }
 
   // camera distances come from each vehicle's spec
-  // box = the car model's size (local space), used to put the roof camera just above it
-  setVehicle(cam, box, model) {
+  // box = the car model's size (local space); cockpit = where the driver's eyes are (from the model).
+  // Anything without a cockpit falls back to a camera on the roof.
+  setVehicle(cam, box, model, cockpit) {
     const len = box.max.z - box.min.z, midZ = (box.max.z + box.min.z) / 2;
     MODES = [
       { dist: cam.dist, height: cam.height, look: cam.look },
-      roofMode(box, len, midZ, model, cam.pov),
+      cockpit?.eye ? { fp: cockpit, model } : roofMode(box, len, midZ, model, cam.pov),
     ];
     this.roofQ = null;
     this.first = true;
@@ -57,6 +58,25 @@ export class ChaseCamera {
     const cam = this.camera;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(carQuat);
     this.relax(dt);
+
+    if (m.fp) {
+      // first person: at the eyes, facing the way the car faces (rolls and flips with it).
+      // A touch of smoothing on the turn so every bump doesn't shake the view.
+      m.fp.eye.getWorldPosition(cam.position);
+      // facing: mostly the drawn body (so you feel the springs, and lean with a bike), a bit of the real car
+      m.model.getWorldQuaternion(_q);
+      if (m.fp.frame) _q.slerp(m.fp.frame.getWorldQuaternion(_q3), 0.6);
+      const pitch = THREE.MathUtils.clamp((m.fp.pitch ?? -0.03) - this.lookPitch * 0.8, -0.9, 0.9);
+      _e.set(pitch, Math.PI + this.lookYaw * 1.3, 0, 'YXZ');
+      _q.multiply(_q2.setFromEuler(_e));
+      if (this.first) cam.quaternion.copy(_q);
+      else cam.quaternion.slerp(_q, 1 - Math.exp(-dt * 22));
+      this.first = false;
+      if (cam.near !== 0.04) { cam.near = 0.04; }
+      this.fov(dt, speed, m.fp.fov ?? 74);
+      return;
+    }
+    if (cam.near !== 0.1) cam.near = 0.1;
 
     if (m.roof) {
       // fixed to the car, with a touch of smoothing on the rotation so bumps don't shake you
@@ -128,6 +148,7 @@ export class ChaseCamera {
 // sits just above the front of the roof and tilts down so the bonnet and nose fill
 // the bottom of the screen with the road ahead filling the rest
 const _x = new THREE.Vector3(1, 0, 0), _y = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _e = new THREE.Euler();
 const _ray = new THREE.Raycaster(), _o = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 function roofMode(box, len, midZ, model, pov) {
   const h = box.max.y - box.min.y;
