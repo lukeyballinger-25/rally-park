@@ -24,6 +24,7 @@ const params = new URLSearchParams(location.search);
 const quality = params.get('q') || localStorage.getItem('rp-quality') || 'high';
 const MAP_ID = MAP_DEFS[params.get('map')] ? params.get('map') : MAP_DEFS[localStorage.getItem('rp-map')] ? localStorage.getItem('rp-map') : 'green';
 const ENV = MAP_DEFS[MAP_ID].env;
+const BOARD_ID = MAP_DEFS[MAP_ID].board ?? MAP_ID;   // bumped when a map's lines are rebuilt: fresh times + ghosts
 const Q = quality === 'low'
   ? { pixelRatio: 1, shadowMap: 1024, shadowRange: 50, antialias: false, dust: 200, smoke: 160 }
   : { pixelRatio: Math.min(devicePixelRatio, 1.5), shadowMap: 2048, shadowRange: 70, antialias: true, dust: 500, smoke: 420 };
@@ -126,7 +127,7 @@ let runMsgUntil = 0;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lineByKey = (k) => map.lines.find((l) => l.key === k);
 const myBest = (key) => boards?.[key]?.find((r) => r.uid === lb.uid)?.t ?? null;
-lb.watch(MAP_ID, (b) => {
+lb.watch(BOARD_ID, (b) => {
   // tell everyone about new records (not on the first load, and not your own)
   if (boards) for (const [key, rows] of Object.entries(b)) {
     const was = boards[key]?.[0], now = rows[0], line = lineByKey(key);
@@ -181,7 +182,7 @@ function timerFrame(dt) {
       runMsg(`<div class="r-name">${esc(line.name)}</div><div class="r-time">${fmtTime(t)}</div><div class="r-sub">Too quick to be real · not saved</div>`, 5);
       ghostStop(); return;
     }
-    lb.submit(MAP_ID, line.key, { n: me().name, t, c: VEHICLES[vehicleIdx].id });
+    lb.submit(BOARD_ID, line.key, { n: me().name, t, c: VEHICLES[vehicleIdx].id });
     ghostFinish(line, t, ev.splits);
     race.finished(line.key);
     boardLine = line; boardUntil = performance.now() + 9000; boardDirty = true;
@@ -240,7 +241,7 @@ const race = new Race(mp, {
 // (plus your checkpoint splits) is saved; next run a see-through copy of that car drives it alongside you.
 const GHOST_HZ = 10;
 const ghost = { on: localStorage.getItem('rp-ghost') !== 'off', best: null, rec: null, models: new Map(), vis: null };
-const ghostKey = (line) => `rp-ghost-${MAP_ID}-${line.key}`;
+const ghostKey = (line) => `rp-ghost-${BOARD_ID}-${line.key}`;
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 function ghostModel(id) {
   if (ghost.models.has(id)) return ghost.models.get(id);

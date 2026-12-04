@@ -10,7 +10,7 @@ export const GREEN_ENV = {
 };
 
 export const MAP_DEFS = {
-  green: { build: buildGreenField, env: GREEN_ENV },
+  green: { build: buildGreenField, env: GREEN_ENV, board: 'green2' },   // board: leaderboard key (green2 = rebuilt lines, Dec 2026)
   canyon: { build: buildCanyon, env: CANYON_ENV },
   snow: { build: buildSnowMountain, env: SNOW_ENV },
   freeway: { build: buildFreeway, env: FREEWAY_ENV },

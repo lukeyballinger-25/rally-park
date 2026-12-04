@@ -111,10 +111,18 @@ export class Seq {
   // smooth change of level (a ramp road up or down)
   to(len, h) { return this.seg(len, h, 'e'); }
   rollers(n, w, h) { const b = this.lvl; for (let i = 0; i < n; i++) this.seg(w / 2, b + h).seg(w / 2, b); this.jumps += 0; return this; }
-  // table: kicker up h, flat top, long landing back down to the level
-  table({ h, k = 5.5 * h, top = 5 * h, land = 11 * h }) {
+  // table: kicker up h, flat top, long landing back down to the level (up: the landing ends higher
+  // or lower than it started, e.g. a step-up table). Named tables are recorded in `marks` like gaps
+  // (lip = end of the kicker, edge = end of the top) so the tools can size the top.
+  table({ h, k = 5.5 * h, top = 5 * h, land = 11 * h, name = '', after = this.lvl }) {
     const b = this.lvl; this.jumps++;
-    return this.seg(k, b + h, 'q').seg(top, b + h, 'l').seg(land, b, 'r');
+    this.seg(k, b + h, 'q');
+    const lipU = this.u;
+    this.seg(top, b + h, 'l');
+    const edgeU = this.u;
+    this.seg(land, after, 'r');
+    if (name) this.marks.push({ name, lipU, edgeU, lipH: b + h, deckH: b + h, gap: top, table: true, endU: this.u });
+    return this;
   }
   // a real gap. gap = lip to landing edge. pit = how far below the run-in level the gap floor is.
   // up = landing deck height above the lip (step-up), negative for a step-down.

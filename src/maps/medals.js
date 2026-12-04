@@ -1,14 +1,15 @@
-// Per line: medal times (ms), the fastest believable time (ms) and the cars that clear every gap.
+// Per line: medal times (ms), the fastest believable time (ms) and the cars that clear every gap
+// (on lines with big/small splits: the cars that get round cleanly on at least the small side).
 // Made by riding every car down every line in the simulator (tools/gaptune.mjs medals):
 // gold is just off the fastest clean run, silver +15%, bronze +35%. min is 70% of the fastest
 // finish by any car: anything quicker isn't saved (the database rules check it too).
 export const MEDALS = {
   green: {
-    'Meadow Flow': { medals: [57000, 63000, 74000], min: 38000, cars: ["retro", "drift", "trophy", "bike", "rally", "muscle", "buggy", "monster", "quad"] },
-    'Gap Run': { medals: [64500, 72000, 84000], min: 43000, cars: ["drift", "muscle", "trophy", "bike", "rally"] },
-    'Ridge Line': { medals: [69500, 77000, 90000], min: 46000, cars: ["retro", "drift", "muscle", "trophy"] },
-    'The Gauntlet': { medals: [58000, 64000, 75000], min: 38000, cars: ["retro", "drift", "muscle", "trophy"] },
-    'Send It': { medals: [53000, 59000, 69000], min: 35000, cars: ["retro", "muscle"] },
+    'Meadow Flow': { medals: [95000, 105000, 123000], min: 63000, cars: ["retro", "drift", "bike", "trophy", "muscle", "rally", "buggy", "monster", "quad"] },
+    'Gap Run': { medals: [86500, 95000, 112000], min: 58000, cars: ["retro", "drift", "bike", "trophy", "rally", "muscle", "buggy", "quad"] },
+    'Ridge Line': { medals: [99500, 110000, 129000], min: 66000, cars: ["retro", "drift", "bike", "rally", "trophy", "muscle", "buggy"] },
+    'The Gauntlet': { medals: [86500, 95000, 112000], min: 57000, cars: ["retro", "drift", "bike", "trophy", "rally", "muscle", "buggy"] },
+    'Send It': { medals: [55000, 60000, 71000], min: 36000, cars: ["retro", "trophy", "muscle"] },
   },
   canyon: {
     'Hop Line': { medals: [40000, 45000, 52000], min: 26000, cars: ["retro", "drift", "trophy", "muscle", "rally", "bike", "buggy", "monster"] },
