@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, HUB, WOOD_RAMPS, TILE, SCALE } from './greenFieldLayout.js';
+import { generate, SIZE, HALF, N, HUB, WOOD_RAMPS, TILE, SCALE, START_PAD } from './greenFieldLayout.js';
 import { createMapKit, colorGeo, makeRockGeo, makeTuftGeometry } from './common.js';
 import { polePositions, lineInfo } from './lines.js';
 
@@ -155,6 +155,13 @@ export function buildGreenField({ quality = 'high' } = {}) {
       baleSpots.push([HUB.x + Math.cos(a) * r, HUB.z + Math.sin(a) * r, a + Math.PI / 2]);
     }
     baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions));
+    // a row of bales down each side of every start pad
+    for (const l of L.lines) {
+      const p = l.pointAt(0), back = l.padBack ?? START_PAD.back, sx = Math.cos(p.heading), sz = -Math.sin(p.heading);
+      const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+      for (let u = -back + 4; u <= START_PAD.front - 4; u += 6)
+        for (const k of [-1, 1]) baleSpots.push([p.x + fx * u + sx * (START_PAD.half + 1) * k, p.z + fz * u + sz * (START_PAD.half + 1) * k, p.heading]);
+    }
   }
   const { bales, baleMesh } = kit.hayBales(heightAt, baleSpots, rng);
 

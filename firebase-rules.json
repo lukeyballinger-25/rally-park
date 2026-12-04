@@ -59,7 +59,7 @@
       },
       "times": {
         ".read": true,
-        "green2": {
+        "green3": {
           "meadow-flow": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
@@ -69,19 +69,19 @@
           "gap-run": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 58000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 57000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "ridge-line": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 66000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 64000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "the-gauntlet": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 57000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 55000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "send-it": {

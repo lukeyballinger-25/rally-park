@@ -1,15 +1,14 @@
-// Per line: medal times (ms), the fastest believable time (ms) and the cars that clear every gap
-// (on lines with big/small splits: the cars that get round cleanly on at least the small side).
+// Per line: medal times (ms), the fastest believable time (ms) and the cars that clear every gap.
 // Made by riding every car down every line in the simulator (tools/gaptune.mjs medals):
 // gold is just off the fastest clean run, silver +15%, bronze +35%. min is 70% of the fastest
 // finish by any car: anything quicker isn't saved (the database rules check it too).
 export const MEDALS = {
   green: {
-    'Meadow Flow': { medals: [95000, 105000, 123000], min: 63000, cars: ["retro", "drift", "bike", "trophy", "muscle", "rally", "buggy", "monster", "quad"] },
-    'Gap Run': { medals: [86500, 95000, 112000], min: 58000, cars: ["retro", "drift", "bike", "trophy", "rally", "muscle", "buggy", "quad"] },
-    'Ridge Line': { medals: [99500, 110000, 129000], min: 66000, cars: ["retro", "drift", "bike", "rally", "trophy", "muscle", "buggy"] },
-    'The Gauntlet': { medals: [86500, 95000, 112000], min: 57000, cars: ["retro", "drift", "bike", "trophy", "rally", "muscle", "buggy"] },
-    'Send It': { medals: [55000, 60000, 71000], min: 36000, cars: ["retro", "trophy", "muscle"] },
+    'Meadow Flow': { medals: [94500, 104000, 122000], min: 63000, cars: ["retro", "drift", "bike", "rally", "trophy", "buggy", "muscle", "monster", "quad"] },
+    'Gap Run': { medals: [86000, 95000, 111000], min: 57000, cars: ["retro", "bike", "rally", "trophy", "buggy", "drift", "muscle"] },
+    'Ridge Line': { medals: [95500, 105000, 124000], min: 64000, cars: ["retro", "rally", "trophy"] },
+    'The Gauntlet': { medals: [83000, 91000, 107000], min: 55000, cars: ["retro", "rally", "trophy", "drift"] },
+    'Send It': { medals: [59000, 65000, 76000], min: 36000, cars: ["trophy", "retro", "rally"] },
   },
   canyon: {
     'Hop Line': { medals: [40000, 45000, 52000], min: 26000, cars: ["retro", "drift", "trophy", "muscle", "rally", "bike", "buggy", "monster"] },

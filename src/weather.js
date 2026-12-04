@@ -6,7 +6,7 @@
 //  - Weather changes every 5 minutes, picked per map: rain and thunderstorms on Green Field,
 //    sandstorms in the canyon, snow and blizzards on the mountain. Fog distance never changes,
 //    so you can always see as far as before.
-//  - grip: rain, snow and storms make the ground slippier (multiplies tyre grip).
+//  - grip: snow and sandstorms make the ground slippier (multiplies tyre grip). Rain doesn't.
 import * as THREE from 'three';
 
 const DAY = 24 * 60;              // seconds per full day
@@ -17,8 +17,8 @@ const FADE = 25;                  // seconds to fade between spells
 // kind: what falls. grip: tyre grip in full strength. dim: how much the sun is hidden. tint: fog/sky tint
 const TYPES = {
   clear:     { label: 'Clear', icon: '☀', fall: null, grip: 1, dim: 0, wind: 0 },
-  rain:      { label: 'Rain', icon: '🌧', fall: 'rain', count: 1, grip: 0.82, dim: 0.45, wind: 3, tint: 0x9aa6b2 },
-  storm:     { label: 'Thunderstorm', icon: '⛈', fall: 'rain', count: 1.6, grip: 0.74, dim: 0.65, wind: 7, tint: 0x7f8a99, lightning: true },
+  rain:      { label: 'Rain', icon: '🌧', fall: 'rain', count: 1, grip: 1, dim: 0.45, wind: 3, tint: 0x9aa6b2 },
+  storm:     { label: 'Thunderstorm', icon: '⛈', fall: 'rain', count: 1.6, grip: 1, dim: 0.65, wind: 7, tint: 0x7f8a99, lightning: true },
   sandstorm: { label: 'Sandstorm', icon: '🌪', fall: 'sand', count: 1.8, grip: 0.88, dim: 0.5, wind: 22, tint: 0xd2a874 },
   snow:      { label: 'Snow', icon: '🌨', fall: 'snow', count: 1, grip: 0.86, dim: 0.35, wind: 2, tint: 0xd8e2ee },
   blizzard:  { label: 'Blizzard', icon: '❄', fall: 'snow', count: 1.8, grip: 0.76, dim: 0.6, wind: 16, tint: 0xc9d5e4 },

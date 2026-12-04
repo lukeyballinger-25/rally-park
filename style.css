@@ -30,6 +30,22 @@ button { font: inherit; color: inherit; }
 #hud .tag { background: rgba(0,0,0,.4); padding: 6px 12px; border-radius: 8px; font-weight: 600; letter-spacing: .3px; }
 #hud .right { display: flex; gap: 8px; }
 #hud .right span { background: rgba(0,0,0,.4); padding: 6px 10px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+/* players online: click the pill for a list of everyone in the lobby, with teleport buttons */
+#onlineWrap { position: relative; pointer-events: auto; display: flex; }
+#online.drop { cursor: pointer; user-select: none; }
+#online.drop::after { content: ' ▾'; opacity: .7; }
+#online.drop:hover { background: rgba(0,0,0,.6); }
+#players { position: absolute; top: calc(100% + 6px); right: 0; min-width: 220px; max-height: 60vh; overflow-y: auto; background: rgba(16,18,22,.94); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 5; }
+#players[hidden] { display: none; }
+#players .p-head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; padding: 4px 8px 6px; }
+#players .p-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 7px; }
+#players .p-row:hover { background: rgba(255,255,255,.06); }
+#players .p-name { font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#players .p-car { color: var(--muted); font-size: 11px; }
+#players button { border: none; background: var(--accent); color: #fff; font-weight: 600; font-size: 12px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+#players button:hover { filter: brightness(1.1); }
+#players button:disabled { background: rgba(255,255,255,.12); color: var(--muted); cursor: default; }
+#players .p-empty { color: var(--muted); padding: 8px; }
 /* controls panel: bottom left the whole time, H folds it away */
 #hint { position: fixed; left: 16px; bottom: 18px; width: 230px; font-size: 13px; color: rgba(255,255,255,.92); background: rgba(10,12,15,.62); padding: 10px 12px 8px; border-radius: 12px; pointer-events: none; }
 #hint.closed { width: auto; padding: 6px 10px; }

@@ -740,7 +740,7 @@ function frame(now) {
     prevPos.copy(curPos); prevQuat.copy(curQuat);
     const pv = car.body.linvel(), wasGrounded = car.grounded, airBefore = car.airTime;
     const cp = car.body.translation();
-    car.surfaceGrip = (map.gripAt ? map.gripAt(cp.x, cp.z) : 1) * weather.grip;   // rain, snow and storms are slippy
+    car.surfaceGrip = (map.gripAt ? map.gripAt(cp.x, cp.z) : 1) * weather.grip;   // snow and sandstorms are slippy (rain isn't)
     car.step(STEP);
     if (race.frozen) { const v = car.body.linvel(); car.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true); }   // parked on the grid
     mp.stepPhysics(STEP, car.body.translation());
@@ -1077,11 +1077,48 @@ function renderThumb() {
   return renderer.domElement.toDataURL('image/jpeg', 0.82);
 }
 ui.setMapName(map.name);
-const onlineEl = document.getElementById('online');
+const onlineEl = document.getElementById('online'), playersEl = document.getElementById('players');
+// the "N online" pill opens a list of everyone in your lobby, each with a button to teleport to them
+const playersOpen = () => !playersEl.hidden;
+function drawPlayers() {
+  const list = [...mp.remotes.values()].filter((p) => p.seen && !p.stale);
+  const carName = (id) => VEHICLES.find((v) => v.id === id)?.name ?? '';
+  const html = `<div class="p-head">Players in your lobby</div>` + (list.length
+    ? list.map((p) => `<div class="p-row"><div><div class="p-name">${esc(p.info.name)}</div><div class="p-car">${esc(carName(p.info.car))}</div></div>`
+      + `<button data-pid="${esc(p.pid)}"${race.riding ? ' disabled title="Not during a race"' : ''}>Teleport</button></div>`).join('')
+    : `<div class="p-empty">No one else here yet</div>`);
+  if (html !== playersEl._html) playersEl.innerHTML = playersEl._html = html;   // (only when it changes, so the buttons stay clickable)
+}
+onlineEl.addEventListener('click', () => { playersEl.hidden = !playersEl.hidden; if (playersOpen()) drawPlayers(); });
+playersEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-pid]');
+  if (!btn) return;
+  btn.blur();                                     // (so Space doesn't press it again)
+  teleportTo(btn.dataset.pid);
+  playersEl.hidden = true;
+});
+addEventListener('pointerdown', (e) => { if (playersOpen() && !e.target.closest('#onlineWrap')) playersEl.hidden = true; });
+// put the car a few metres behind another player, facing the same way. Cancels any line run.
+function teleportTo(pid) {
+  const p = mp.remotes.get(pid);
+  if (!p || !p.seen || p.stale || race.riding || state !== 'playing') return;
+  const f = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quat);
+  const yaw = Math.atan2(f.x, f.z), back = Math.hypot(f.x, f.z) > 0.2 ? 9 : 0;
+  const x = p.pos.x - Math.sin(yaw) * back, z = p.pos.z - Math.cos(yaw) * back;
+  if (timer.running) runMsg(`<div class="r-name">${esc(timer.line.name)}</div><div class="r-sub">Run cancelled: teleported</div>`, 1.5);
+  timer.cancel(); timer.jump();
+  car.reset({ x, y: groundAt(x, z, p.pos.y + 2) + rideHeight(spec) + 0.3, z }, yaw);
+  capturePose(curPos, curQuat); prevPos.copy(curPos); prevQuat.copy(curQuat);
+  chase.snap();
+  mp.toast(`Teleported to ${p.info.name}`);
+}
 mp.onChange = () => {
   ui.setLobby(mp.statusText());
   onlineEl.textContent = mp.joined ? `${mp.count} online` : mp.status === 'connecting' ? 'Connecting…' : '';
   onlineEl.style.display = onlineEl.textContent ? '' : 'none';
+  onlineEl.classList.toggle('drop', mp.joined);
+  if (!mp.joined) playersEl.hidden = true;
+  else if (playersOpen()) drawPlayers();
 };
 mp.onChange();
 fpsEl.style.display = localStorage.getItem('rp-fps') === 'on' ? '' : 'none';

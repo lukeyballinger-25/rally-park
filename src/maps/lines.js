@@ -11,8 +11,8 @@
 //   smooth: 12                  how much the track bed smooths out the ground (points either side, 2 m each)
 //   blend: 10                   how far either side the ground is levelled to the track
 //   berms: true                 bank the bends
-//   bermH: 4                    proper berms instead: on tight bends the outside rises into a curved
-//                               wall up to this high (metres), with a lip and a back slope
+//   bermH: 8                    proper berms instead: on tight bends the outside rises into a curved
+//                               wall up to this high (metres), past the track edge, with a lip and a back slope
 // }
 //
 // A feature can have two lanes side by side (big / small): { p, pB }. p is ridden on the left half
@@ -196,11 +196,11 @@ export function rasterLine(line, g, bedAt, skip = null) {
   }
   let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
   for (const [x, z] of pts) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
-  const R = W + 26, { N, half, heights, road } = g;
+  const R = W + 26 + (line.bermH ?? 0) * 1.5, { N, half, heights, road } = g;
   // wide landings (over the canyon): broad gentle sides so they look like earth, not a rock tower
   const wide = line.feats.flatMap((f) => (f.p.marks || []).filter((m) => m.wide).map((m) => [f.s0 + m.lipU + 1, f.s0 + m.endU]));
   const wideAt = (s) => wide.some(([a, b]) => s > a && s < b);
-  for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : line.bermH ? 18 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits and berms are wide)
+  for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : line.bermH ? 14 + line.bermH * 2.8 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits and berms are wide)
   for (let i = Math.max(0, Math.floor(Z0 - R + half)); i <= Math.min(N - 1, Math.ceil(Z1 + R + half)); i++) {
     const z = -half + i;
     for (let j = Math.max(0, Math.floor(X0 - R + half)); j <= Math.min(N - 1, Math.ceil(X1 + R + half)); j++) {
@@ -215,11 +215,14 @@ export function rasterLine(line, g, bedAt, skip = null) {
         // proper berm: on a tight bend the outside curves up into a wall (steepest at the outer edge),
         // then a small lip and a back slope down to the ground
         const c = curvS[H.i], R = 1 / Math.max(1e-4, Math.abs(c));
-        const Hb = line.bermH * smoothstep(line.bermFlat ?? 130, line.bermTight ?? 30, R) * line.bermFade(H.s);
+        const Hb = line.bermH * smoothstep(line.bermFlat ?? 130, line.bermTight ?? 40, R) * line.bermFade(H.s);
         const out = -Math.sign(c) * H.lat;
-        if (Hb > 0.05 && out > -W) {
-          if (out <= W) heights[k] += Hb * Math.pow((out + W) / (2 * W), 2.2);
-          else heights[k] += (Hb + 0.35 * Math.min(1, (out - W) / 1.5)) * (1 - smoothstep(W + 1.5, W + 2 + Hb * 2.6, out));
+        // the wall starts a third of the way in from the inside edge and keeps rising past the outer
+        // edge (E metres of extra wall to ride high on), then a lip and a back slope
+        const x0 = -0.3 * W, E = 0.5 * Hb, x1 = W + E;
+        if (Hb > 0.05 && out > x0) {
+          if (out <= x1) heights[k] += Hb * ((out - x0) / (x1 - x0)) ** 2;
+          else heights[k] += (Hb + 0.4 * Math.min(1, (out - x1) / 1.5)) * (1 - smoothstep(x1 + 1.5, x1 + 2 + Hb * 2.2, out));
         }
       } else if (line.berms !== false) {
         // berm: bank the bend, rising across the track and easing back down well outside it (no lip to trip on)

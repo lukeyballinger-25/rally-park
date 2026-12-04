@@ -101,6 +101,7 @@ export class CarPhysics {
     this.boost = 0;        // turbo boost 0..1 (cars with turboLag)
     this.slip = 0;         // slide angle in radians
     this.prevSlip = 0;
+    this.prevVh = null;    // direction of travel going into the last physics step (cornering cap)
   }
 
   get speed() { return this.vehicle.currentVehicleSpeed(); }   // m/s, signed (forward +)
@@ -173,6 +174,7 @@ export class CarPhysics {
     this.wheelie = frontUp && rearDown && fwd.y > 0.08;
     const airBefore = this.airTime;
     this.airTime = contacts === 0 ? this.airTime + dt : 0;
+    this.groundTime = contacts >= 2 ? (this.groundTime ?? 0) + dt : 0;   // (the cornering caps let a landing straighten up first)
     // touched down in the middle of a flip: the trick's over and physics takes it from here
     if (this.flip && contacts > 0) {
       const done = this.flip.t / this.flip.T;
@@ -211,14 +213,24 @@ export class CarPhysics {
 
     const av = b.angvel();
     if (contacts >= 2) {
-      // anti-roll: resist rolling over in hard corners
-      const roll = left.y;                       // >0 means left side up
+      // ground slope under the wheels (average contact normal)
+      const gn = { x: 0, y: 0, z: 0 };
+      for (let i = 0; i < 4; i++) if (v.wheelIsInContact(i)) { const n = v.wheelContactNormal(i); if (n) { gn.x += n.x; gn.y += n.y; gn.z += n.z; } }
+      { const l = Math.hypot(gn.x, gn.y, gn.z) || 1; gn.x /= l; gn.y /= l; gn.z /= l; }
+      // anti-roll: resist rolling over in hard corners (level with the ground, so on a berm it leans with the wall)
+      const roll = left.x * gn.x + left.y * gn.y + left.z * gn.z;   // >0 means left side up
       const torque = scale(fwd, -roll * s.antiRoll);
       b.applyTorqueImpulse(scale(torque, dt), true);
       // bikes: the rider keeps it upright (the lean into corners is only drawn), so damp any rocking too
       if (s.bike) {
         const rollRate = av.x * fwd.x + av.y * fwd.y + av.z * fwd.z;
         b.applyTorqueImpulse(scale(fwd, -rollRate * s.bike.rollDamp * dt), true);
+        // and it can't be tipped over sideways on the ground (berm walls, cambers): steer the roll
+        // straight back to square with the ground under the wheels
+        if (Math.abs(roll) > 0.2) {                  // (only once it's really leaning: leaves normal riding alone)
+          const w = b.angvel(), rr = w.x * fwd.x + w.y * fwd.y + w.z * fwd.z, want = -(roll - Math.sign(roll) * 0.2) * 10, k = Math.min(1, 15 * dt) * (want - rr);
+          b.setAngvel({ x: w.x + fwd.x * k, y: w.y + fwd.y * k, z: w.z + fwd.z * k }, true);
+        }
       }
       // speed-based downforce keeps it planted
       const df = s.downforce * speed * speed;
@@ -244,16 +256,28 @@ export class CarPhysics {
       const slipRate = (slip - this.prevSlip) / dt;
       this.prevSlip = slip;
 
+      // cornering limit: how hard the car can turn (m/s² sideways). Banked turns and berms raise it a
+      // lot, off-camber lowers it, so you brake for flat corners and carry speed round the berms.
+      // dir: +1 / -1 = which way the car is turning
+      const latG = (s.latGrip ?? 20 * (s.turnRate ?? 1.4) / 1.5) * (this.surfaceGrip ?? 1);
+      const vh = Math.atan2(lv.x, lv.z);
+      const settled = this.groundTime > 0.35;
+      const latLimit = (dir) => {
+        if (!settled) return 1e9;
+        const bank = dir * (gn.x * Math.cos(vh) - gn.z * Math.sin(vh));     // >0: the ground leans into the turn (a berm)
+        return latG * Math.min(2.6, Math.max(0.5, 1 + (bank > 0 ? 2.5 : 1) * bank));
+      };
+
       // arcade turning: help the car rotate at the rate your steering asks for, so throttle doesn't
       // make it push wide (only ever adds rotation, never fights it, and stays out of drifts)
       if (hs > 2 && !hb && this.drift < 0.3 && inp.steer !== 0) {
         const dirSign = speed < -0.5 ? -1 : 1;
         const rate = (s.turnRate ?? 1.4) * Math.min(1, hs / 8) * (1 - 0.15 * Math.min(1, Math.max(0, (hs - 15) / 25))) * (1 + 0.1 * inp.throttle);
         const steerFrac = Math.max(-1, Math.min(1, this.steerAngle / Math.max(0.05, maxSteer)));   // follows the smoothed steering
-        const target = steerFrac * rate * dirSign;
+        const target = Math.sign(steerFrac * dirSign) * Math.min(Math.abs(steerFrac) * rate, latLimit(Math.sign(steerFrac * dirSign)) / hs);
         if (Math.sign(target - av.y) === Math.sign(target) && Math.abs(av.y) < Math.abs(target)) {
           av.y += (target - av.y) * Math.min(1, (s.turnAssist ?? 25) * (0.3 + 0.7 * (this.surfaceGrip ?? 1)) * dt);
-          b.setAngvel(av, true);
+          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
         }
       }
 
@@ -262,7 +286,7 @@ export class CarPhysics {
       if (hs > 2 && !hb && this.drift < 0.3 && as > 0.002 && as < 1.2 && Math.abs(speed) > 1) {
         const back = speed < 0 ? Math.PI : 0;                 // reversing: align with the tail instead
         let err = Math.atan2(Math.sin(slip - back), Math.cos(slip - back));
-        const maxRot = (s.gripAssist ?? 3) * (this.surfaceGrip ?? 1) ** 2 * dt;
+        const maxRot = Math.min((s.gripAssist ?? 3) * (this.surfaceGrip ?? 1) ** 2, latLimit(-Math.sign(err)) / hs) * dt;
         const th = Math.max(-maxRot, Math.min(maxRot, -err));
         const c = Math.cos(th), sn = Math.sin(th);
         const nv = { x: lv.x * c + lv.z * sn, y: lv.y, z: -lv.x * sn + lv.z * c };
@@ -277,7 +301,7 @@ export class CarPhysics {
           const target = Math.max(0, 0.2 + 0.5 * into) * Math.sign(slip);      // no steering = ease out of it
           const k = this.drift * s.driftAssist;
           av.y += (2.5 * slipRate - 10 * (target - slip)) * k * dt;
-          b.setAngvel(av, true);
+          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
           // keep momentum through a drift on throttle (real tyres scrub too much speed for an arcade game)
           const push = s.mass * s.driftPush * this.drift * inp.throttle * dt / hs;
           b.applyImpulse({ x: lv.x * push, y: 0, z: lv.z * push }, true);
@@ -285,13 +309,30 @@ export class CarPhysics {
           // normal driving: ease the nose back toward the direction of travel
           const k = s.slideRecovery * (as - 0.25) * Math.sign(slip) * Math.min(1, hs / 15);
           av.y += k * dt;
-          b.setAngvel(av, true);
+          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
         }
       }
       // spin-out assist: softly cap how fast the car can rotate on the ground
       if (Math.abs(av.y) > s.maxYawRate) {
         const ny = Math.sign(av.y) * (s.maxYawRate + (Math.abs(av.y) - s.maxYawRate) * 0.85);
         b.setAngvel({ x: av.x, y: ny, z: av.z }, true);
+      }
+      // and the nose can't swing round much faster than the path bends (outside a drift or handbrake
+      // turn), so going in too fast pushes wide instead of spinning
+      if (!hb && this.drift < 0.3 && hs > 8) {
+        const w = b.angvel(), cap = latLimit(Math.sign(w.y)) / hs * 1.4 + 0.15;
+        if (Math.abs(w.y) > cap) b.setAngvel({ x: w.x, y: Math.sign(w.y) * (cap + (Math.abs(w.y) - cap) * 0.6), z: w.z }, true);
+      }
+      // hard cap on cornering grip: if the tyres bent the path more than the limit allows since the
+      // last step, the car runs wide instead (too fast for a flat corner = you slide out to the edge)
+      if (this.prevVh !== null && hs > 6) {
+        const cv = b.linvel(), nh = Math.atan2(cv.x, cv.z);              // (after the assists above)
+        const d = Math.atan2(Math.sin(nh - this.prevVh), Math.cos(nh - this.prevVh));
+        const maxD = latLimit(Math.sign(d)) * 1.1 / hs * dt;
+        if (Math.abs(d) > maxD) {
+          const th = -(Math.abs(d) - maxD) * Math.sign(d), c = Math.cos(th), sn = Math.sin(th);
+          b.setLinvel({ x: cv.x * c + cv.z * sn, y: cv.y, z: -cv.x * sn + cv.z * c }, true);
+        }
       }
     } else if (contacts === 0 && this.flip) {
       // a flip: one full turn about the car's own side axis, smooth in and out, taking FLIP_TIME.
@@ -316,6 +357,8 @@ export class CarPhysics {
       };
       b.setAngvel({ x: av.x + dv.x, y: av.y + dv.y, z: av.z + dv.z }, true);
     }
+
+    { const cv = b.linvel(); this.prevVh = contacts >= 2 && Math.hypot(cv.x, cv.z) > 3 ? Math.atan2(cv.x, cv.z) : null; }
 
     // track how long we've been stuck upside down
     if (up.y < 0.3 && aspeed < 3) this.upsideDownTime += dt; else this.upsideDownTime = 0;
