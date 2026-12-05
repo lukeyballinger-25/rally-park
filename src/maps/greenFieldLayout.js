@@ -17,7 +17,7 @@
 
 import { fbm, smoothstep, lerp } from '../noise.js';
 import { ease, Seq, LineIndex, smoothLine } from './shapes.js';
-import { makeLine, rasterLine, turtle } from './lines.js';
+import { makeLine, rasterLine, turtle, rasterStartPad, START_PAD, START_STRAIGHT } from './lines.js';
 
 export const SIZE = 2560;          // metres across
 export const HALF = SIZE / 2;
@@ -31,11 +31,11 @@ export const MESA = { x: 840 * Math.sin(124 * Math.PI / 180), z: 840 * Math.cos(
 // Jump sizes (metres), tuned by driving every car over them in a simulation. Gaps: lip to landing
 // edge. Tables: length of the flat top.
 export const GAPS = {
-  'mf-1': 36.5, 'mf-2': 39, 'mf-3': 39, 'mf-4': 41, 'mf-5': 38, 'mf-6': 41, 'mf-7': 41.5, 'mf-8': 44.5, 'mf-9': 47.5,
-  'gr-1': 50, 'gr-2': 46.5, 'gr-up': 46, 'gr-3': 39.5, 'gr-4': 49, 'gr-5': 47.5, 'gr-6': 59.5, 'gr-7': 68, 'gr-8': 67,
-  'rl-1': 49, 'rl-2': 43.5, 'rl-up': 32, 'rl-top': 59, 'rl-drop': 67, 'rl-3': 48, 'rl-4': 35.5, 'rl-5': 48.5, 'rl-6': 73, 'rl-7': 79,
-  'ga-1': 51, 'ga-2': 41, 'ga-3': 39.5, 'ga-4': 42.5, 'ga-5': 38.5, 'ga-6': 44.5, 'ga-7': 65.5, 'ga-8': 72,
-  'si-mega': 71, 'si-1': 47, 'si-down': 50.5, 'si-2': 44.5, 'si-3': 39,
+  'mf-1': 37, 'mf-2': 39.5, 'mf-3': 39.5, 'mf-4': 42, 'mf-5': 39, 'mf-6': 41, 'mf-7': 40, 'mf-8': 44, 'mf-9': 47.5,
+  'gr-1': 50, 'gr-2': 47.5, 'gr-up': 47, 'gr-3': 39, 'gr-4': 47.5, 'gr-5': 48.5, 'gr-6': 60.5, 'gr-7': 69, 'gr-8': 67.5,
+  'rl-1': 49.5, 'rl-2': 46, 'rl-up': 29, 'rl-top': 59, 'rl-drop': 67.5, 'rl-3': 46.5, 'rl-4': 35, 'rl-5': 46.5, 'rl-6': 72.5, 'rl-7': 76,
+  'ga-1': 51, 'ga-2': 42.5, 'ga-3': 44, 'ga-4': 44.5, 'ga-5': 44, 'ga-6': 44.5, 'ga-7': 66.5, 'ga-8': 73.5,
+  'si-mega': 71, 'si-1': 45.5, 'si-down': 53, 'si-2': 45,
 };
 const G = (k) => (globalThis.__GAPS && globalThis.__GAPS[k]) ?? GAPS[k];
 // gaps land straight onto the down-slope (no flat deck to slap into)
@@ -53,10 +53,7 @@ const S = (s) => ({ s });                            // straight
 const J = (seq) => ({ j: seq.profile() });
 const hdg = (deg) => deg * D;                        // heading in degrees: 0 = south (+z), 90 = east, 180 = north
 
-// every line leaves its start pad on a straight this long before the first turn
-export const START_STRAIGHT = 60;
-// the start pad: a wide flat dirt area round the start gate (metres behind / in front of the start, half width)
-export const START_PAD = { back: 30, front: 42, half: 17 };
+export { START_PAD };   // (start pads are shared: lines.js)
 
 // pads a list of ops with straight to a set length
 const opLen = (ops) => ops.reduce((a, o) => a + (o.s ?? 0) + (o.j ? o.j.length : 0), 0);
@@ -97,7 +94,7 @@ function lineDefs() {
       leg(170, [S(25), J(sq().table(tbl('mf-6', { h: 2.8 })).run(25).rollers(6, 9, 0.35))]),
     ], end: leg(220, [S(30), J(sq().table(tbl('mf-7', { h: 3 })).run(40).table(tbl('mf-8', { h: 3.2 })))]),
     back: [S(60), J(sq().table(tbl('mf-9', { h: 3.4 })).run(30).rollers(4, 18, 0.5)), S(40), T(30, 90), S(40), T(-30, 90)] });
-    defs.push({ name: 'Meadow Flow', level: 'easy', desc: 'Rollers, whoops and tables round big berms. Everything clears. Start here.', W: 8, bermH: 6, ...t });
+    defs.push({ name: 'Meadow Flow', level: 'easy', desc: 'Rollers, whoops and tables round big berms. Everything clears. Start here.', W: 8, bermH: 9, ...t });
   }
 
   // Gap Run (medium, north): tables, a step-up, whoops and the first real gaps
@@ -112,7 +109,7 @@ function lineDefs() {
       leg(155, [S(25), J(sq().table(tbl('gr-5', { h: 3 })))]),
     ], end: leg(180, [S(40), J(sq().gap(gap('gr-6', { h: 3.4, pit: 4 })))]),
     back: [S(60), J(sq().table(tbl('gr-7', { h: 3.6 })).run(60).table(tbl('gr-8', { h: 4 }))), S(40), T(-30, 100)] });
-    defs.push({ name: 'Gap Run', level: 'medium', desc: 'Tables, a step-up and whoops, then your first real gaps.', W: 8.5, bermH: 7, ...t });
+    defs.push({ name: 'Gap Run', level: 'medium', desc: 'Tables, a step-up and whoops, then your first real gaps.', W: 8.5, bermH: 10, ...t });
   }
 
   // Ridge Line (hard, south-west): tight berms, a built ridge (step up, along the top, drop off)
@@ -129,7 +126,7 @@ function lineDefs() {
       leg(190, [S(30), J(sq().table(tbl('rl-5', { h: 3 })))]),
     ], end: leg(260, [S(40), J(sq().gap(gap('rl-6', { h: 4.2, pit: 5 })))]),
     back: [S(60), J(sq().table(tbl('rl-7', { h: 4 }))), S(40), T(35, 70), S(30), T(-35, 70)] });
-    defs.push({ name: 'Ridge Line', level: 'hard', desc: 'Tight berms and a built ridge: step up, gap along the top, drop off. Real gaps on the way back.', W: 8.5, bermH: 8, smooth: 6, ...t });
+    defs.push({ name: 'Ridge Line', level: 'hard', desc: 'Tight berms and a built ridge: step up, gap along the top, drop off. Real gaps on the way back.', W: 8.5, bermH: 11, smooth: 6, ...t });
   }
 
   // The Gauntlet (hard, west): switchbacks with huge berms, a table then a gap on every other straight
@@ -146,7 +143,7 @@ function lineDefs() {
       leg(180, [S(30), gp(6, 4)]),
     ], end: leg(240, [S(40), tb(7, 3.2)]),
     back: [S(70), gp(8, 4.6, 5), S(40), T(-30, 90)] });
-    defs.push({ name: 'The Gauntlet', level: 'hard', desc: 'Switchbacks round huge berms, tables and real gaps one after another.', W: 9, bermH: 8.5, smooth: 6, ...t });
+    defs.push({ name: 'The Gauntlet', level: 'hard', desc: 'Switchbacks round huge berms, tables and real gaps one after another.', W: 9, bermH: 12, smooth: 6, ...t });
   }
 
   // Send It (pro, east): across the mesa top heading south, off the edge and over the mega gap,
@@ -161,9 +158,8 @@ function lineDefs() {
     const t = turtle(sx, sz, hs, [S(20), J(top), S(MESA.slope + 10), J(mega), S(15), T(135, 34),
       ...leg(150, [S(25), gp(1, 4)]), T(-120, 32),
       ...leg(160, [S(25), J(sq().gap(gap('si-down', { h: 2.6, up: -4, after: -2, pit: 3 })).to(30, 0))]), T(120, 32),
-      ...leg(150, [S(25), gp(2, 4.4)]), T(-120, 32),
-      ...leg(170, [S(30), gp(3, 4.8, 6)]), S(10)]);
-    defs.push({ name: 'Send It', level: 'pro', padBack: 8, desc: 'Off the mesa and over the mega gap, then huge berms and big gaps all the way back.', W: 9, bermH: 8.5, smooth: 3, blend: 14, ...t });
+      ...leg(150, [S(25), gp(2, 4.4)]), T(-60, 40), S(25)]);
+    defs.push({ name: 'Send It', level: 'pro', padBack: 8, desc: 'Off the mesa and over the mega gap, then huge berms and big gaps back towards the hub.', W: 9, bermH: 12, smooth: 3, blend: 14, ...t });
   }
   return defs;
 }
@@ -265,22 +261,8 @@ export function generate() {
   const g = { heights, road: dirt, N, half: HALF, reserve };
   for (const L of lines) rasterLine(L, g, heightAt);
 
-  // --- 3b. start pads: a wide flat dirt area round every line's start gate, so it's obvious where
-  // each line begins (the gate sits on it and the line leaves it on a straight)
-  for (const L of lines) {
-    const P = { ...START_PAD, back: L.padBack ?? START_PAD.back }, p = L.pointAt(0);
-    const fx = Math.sin(p.heading), fz = Math.cos(p.heading), h0 = heightAt(p.x, p.z), r = Math.max(P.back, P.front) + P.half + 8;
-    reserve(p.x - r, p.z - r, p.x + r, p.z + r);
-    for (let i = Math.floor(p.z - r + HALF); i <= Math.ceil(p.z + r + HALF); i++)
-      for (let j = Math.floor(p.x - r + HALF); j <= Math.ceil(p.x + r + HALF); j++) {
-        const x = -HALF + j, z = -HALF + i, k = i * N + j, dx = x - p.x, dz = z - p.z;
-        const u = dx * fx + dz * fz, v = Math.abs(dx * fz - dz * fx);
-        const du = u < -P.back ? -P.back - u : u > P.front ? u - P.front : 0, dv = Math.max(0, v - P.half);
-        const d = (du || dv ? Math.hypot(du, dv) : -Math.min(u + P.back, P.front - u, P.half - v)) + fbm(x * 0.2, z * 0.2, 2, 41) * 1.5;   // <0 inside
-        heights[k] = lerp(heights[k], h0, 1 - smoothstep(0, 7, Math.hypot(du, dv)));
-        dirt[k] = Math.max(dirt[k], 0.9 * (1 - smoothstep(-1, 1.5, d)));
-      }
-  }
+  // --- 3b. start pads: a wide flat dirt area round every line's start gate
+  for (const L of lines) rasterStartPad(L, g, heightAt);
 
   // --- 4. hub pad
   {

@@ -10,8 +10,8 @@ export const GREEN_ENV = {
 };
 
 export const MAP_DEFS = {
-  green: { build: buildGreenField, env: GREEN_ENV, board: 'green3' },   // board: leaderboard key (bumped when the lines are rebuilt: green3 = Dec 2026)
-  canyon: { build: buildCanyon, env: CANYON_ENV },
+  green: { build: buildGreenField, env: GREEN_ENV, board: 'green4' },   // board: leaderboard key (bumped when the lines are rebuilt: green4 = Dec 2026)
+  canyon: { build: buildCanyon, env: CANYON_ENV, board: 'canyon2' },   // (canyon2 = rebuilt lines, Dec 2026)
   snow: { build: buildSnowMountain, env: SNOW_ENV },
   freeway: { build: buildFreeway, env: FREEWAY_ENV },
 };

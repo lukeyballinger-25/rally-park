@@ -59,7 +59,7 @@
       },
       "times": {
         ".read": true,
-        "green3": {
+        "green4": {
           "meadow-flow": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
@@ -75,51 +75,51 @@
           "ridge-line": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 64000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 65000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "the-gauntlet": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 55000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 54000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "send-it": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 36000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 31000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           }
         },
-        "canyon": {
+        "canyon2": {
           "hop-line": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 26000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 44000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "canyon-gap": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 24000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 53000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "mega-canyon": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 30000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 44000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "double-cross": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 38000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 63000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           },
           "canyon-floor": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 41000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
+              ".validate": "newData.hasChildren(['n', 't', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('c').isString() && newData.child('c').val().length <= 12 && newData.child('t').isNumber() && newData.child('t').val() >= 39000 && newData.child('t').val() < 900000 && (!data.exists() || newData.child('t').val() < data.child('t').val())"
             }
           }
         },

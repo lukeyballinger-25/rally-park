@@ -7,7 +7,7 @@ import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
 import { generate, SIZE, HALF, N, TILE, SCALE, WOOD_RAMPS, canyonX, halfWidth, depthAt } from './canyonLayout.js';
 import { polePositions, lineInfo } from './lines.js';
-import { createMapKit, colorGeo, makeRockGeo } from './common.js';
+import { createMapKit, colorGeo, makeRockGeo, bermFlags, makeTent, startPadSpots } from './common.js';
 
 const superR = (x, z) => Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3);
 
@@ -157,8 +157,14 @@ export function buildCanyon({ quality = 'high' } = {}) {
   }
   ramps.push(...kit.woodRamps(heightAt, WOOD_RAMPS));
 
+  // ---------------------------------------------------------------- berm flags, tents (start pads and base camp)
+  bermFlags(kit, heightAt, L.lines, low);
+  const boxes = [], tent = makeTent(group, heightAt, boxes), pads = startPadSpots(L.lines, heightAt);
+  for (const [x, z, yaw] of pads.tents) tent(x, z, yaw);
+  for (let a = Math.PI / 4; a < Math.PI * 2; a += Math.PI / 2) tent(L.camp.x + Math.cos(a) * (L.camp.r + 12), L.camp.z + Math.sin(a) * (L.camp.r + 12), -a);
+
   // ---------------------------------------------------------------- bales, banners
-  const baleSpots = [];
+  const baleSpots = [...pads.bales];
   for (let a = 0; a < Math.PI * 2; a += Math.PI / 14) {
     const x = L.camp.x + Math.cos(a) * (L.camp.r + 3), z = L.camp.z + Math.sin(a) * (L.camp.r + 3);
     if (Math.abs(Math.sin(a * 2)) < 0.3) continue;                  // four ways out of camp
@@ -174,7 +180,7 @@ export function buildCanyon({ quality = 'high' } = {}) {
   const lines = L.lines.map((l) => lineInfo(l, heightAt));
   return {
     name: 'Canyon Jump', env: CANYON_ENV, group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
+    spawn, viewpoints: [], ramps, trees, rocks, bales, baleMesh, lines, boxes, update: kit.update,
     menuOrbit: { radius: 520, height: 170, target: [60, -30, 0] },
     thumbView: { pos: [-260, 120, -880], look: [40, -40, -380] },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : 0.6 + road[k] * 0.4; },

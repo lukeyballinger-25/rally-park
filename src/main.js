@@ -1089,15 +1089,16 @@ function drawPlayers() {
     : `<div class="p-empty">No one else here yet</div>`);
   if (html !== playersEl._html) playersEl.innerHTML = playersEl._html = html;   // (only when it changes, so the buttons stay clickable)
 }
-onlineEl.addEventListener('click', () => { playersEl.hidden = !playersEl.hidden; if (playersOpen()) drawPlayers(); });
+const showPlayers = (on) => { playersEl.hidden = !on; document.body.classList.toggle('players-open', on); if (on) drawPlayers(); };
+onlineEl.addEventListener('click', () => showPlayers(!playersOpen()));
 playersEl.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-pid]');
   if (!btn) return;
   btn.blur();                                     // (so Space doesn't press it again)
   teleportTo(btn.dataset.pid);
-  playersEl.hidden = true;
+  showPlayers(false);
 });
-addEventListener('pointerdown', (e) => { if (playersOpen() && !e.target.closest('#onlineWrap')) playersEl.hidden = true; });
+addEventListener('pointerdown', (e) => { if (playersOpen() && !e.target.closest('#onlineWrap')) showPlayers(false); });
 // put the car a few metres behind another player, facing the same way. Cancels any line run.
 function teleportTo(pid) {
   const p = mp.remotes.get(pid);
@@ -1117,7 +1118,7 @@ mp.onChange = () => {
   onlineEl.textContent = mp.joined ? `${mp.count} online` : mp.status === 'connecting' ? 'Connecting…' : '';
   onlineEl.style.display = onlineEl.textContent ? '' : 'none';
   onlineEl.classList.toggle('drop', mp.joined);
-  if (!mp.joined) playersEl.hidden = true;
+  if (!mp.joined) showPlayers(false);
   else if (playersOpen()) drawPlayers();
 };
 mp.onChange();

@@ -156,7 +156,7 @@ export class CarPhysics {
     // handbrake locks the rear; while drifting the rear stays loose (and looser on throttle)
     const hb = inp.handbrake;
     let driftGrip = s.grip.rear + (s.grip.driftRear * (1 - 0.12 * inp.throttle) - s.grip.rear) * this.drift;
-    if (s.powerOversteer && inp.throttle > 0 && Math.abs(inp.steer) > 0.4 && aspeed > 9) driftGrip *= 0.78;   // power oversteer
+    if (s.powerOversteer && this.drift > 0.05 && inp.throttle > 0 && Math.abs(inp.steer) > 0.4 && aspeed > 9) driftGrip *= 0.78;   // power oversteer (keeps a Space-started drift going)
     // surface grip from the map (ice is slippery). 1 = normal
     const sg = this.surfaceGrip ?? 1;
     v.setWheelFrictionSlip(0, s.grip.front * sg); v.setWheelFrictionSlip(1, s.grip.front * sg);
@@ -218,7 +218,10 @@ export class CarPhysics {
       for (let i = 0; i < 4; i++) if (v.wheelIsInContact(i)) { const n = v.wheelContactNormal(i); if (n) { gn.x += n.x; gn.y += n.y; gn.z += n.z; } }
       { const l = Math.hypot(gn.x, gn.y, gn.z) || 1; gn.x /= l; gn.y /= l; gn.z /= l; }
       // anti-roll: resist rolling over in hard corners (level with the ground, so on a berm it leans with the wall)
-      const roll = left.x * gn.x + left.y * gn.y + left.z * gn.z;   // >0 means left side up
+      // (only on a real side slope: the ground triangles under the wheels tilt a little on any ramp, and
+      // levelling to that tiny tilt would twist the car on the way up a kicker)
+      const gRoll = left.x * gn.x + left.y * gn.y + left.z * gn.z, sideK = Math.min(1, Math.max(0, (Math.abs(gRoll - left.y) - 0.1) / 0.15));
+      const roll = left.y + (gRoll - left.y) * sideK * sideK * (3 - 2 * sideK);   // >0 means left side up
       const torque = scale(fwd, -roll * s.antiRoll);
       b.applyTorqueImpulse(scale(torque, dt), true);
       // bikes: the rider keeps it upright (the lean into corners is only drawn), so damp any rocking too
@@ -248,9 +251,11 @@ export class CarPhysics {
       // a drift only lasts while you hold it (gas + steering into the slide). Let go of the steering,
       // counter-steer, or get the nose mostly pointing forward and the grip comes back
       const holding = -inp.steer * Math.sign(slip) > 0.3;
+      // a drift only ever STARTS from the handbrake (Space): sliding wide on a berm or a fast corner
+      // never turns into one on its own
       if (hb && hs > 7) this.drift = 1;
-      else if (s.powerOversteer && inp.throttle > 0 && as > 0.2 && hs > 8 && holding) this.drift = Math.max(this.drift, 0.75);
-      else if (as > 0.3 && inp.throttle > 0 && hs > 6 && holding) this.drift = Math.max(this.drift - dt * 0.15, 0);
+      else if (this.drift > 0.05 && s.powerOversteer && inp.throttle > 0 && as > 0.2 && hs > 8 && holding) this.drift = Math.max(this.drift, 0.75);
+      else if (this.drift > 0.05 && as > 0.3 && inp.throttle > 0 && hs > 6 && holding) this.drift = Math.max(this.drift - dt * 0.15, 0);
       else this.drift = Math.max(0, this.drift - dt * (as < 0.35 ? 3.5 : 1.2));
 
       const slipRate = (slip - this.prevSlip) / dt;
@@ -277,7 +282,7 @@ export class CarPhysics {
         const target = Math.sign(steerFrac * dirSign) * Math.min(Math.abs(steerFrac) * rate, latLimit(Math.sign(steerFrac * dirSign)) / hs);
         if (Math.sign(target - av.y) === Math.sign(target) && Math.abs(av.y) < Math.abs(target)) {
           av.y += (target - av.y) * Math.min(1, (s.turnAssist ?? 25) * (0.3 + 0.7 * (this.surfaceGrip ?? 1)) * dt);
-          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
+          b.setAngvel(av, true);
         }
       }
 
@@ -301,7 +306,7 @@ export class CarPhysics {
           const target = Math.max(0, 0.2 + 0.5 * into) * Math.sign(slip);      // no steering = ease out of it
           const k = this.drift * s.driftAssist;
           av.y += (2.5 * slipRate - 10 * (target - slip)) * k * dt;
-          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
+          b.setAngvel(av, true);
           // keep momentum through a drift on throttle (real tyres scrub too much speed for an arcade game)
           const push = s.mass * s.driftPush * this.drift * inp.throttle * dt / hs;
           b.applyImpulse({ x: lv.x * push, y: 0, z: lv.z * push }, true);
@@ -309,7 +314,7 @@ export class CarPhysics {
           // normal driving: ease the nose back toward the direction of travel
           const k = s.slideRecovery * (as - 0.25) * Math.sign(slip) * Math.min(1, hs / 15);
           av.y += k * dt;
-          { const w = b.angvel(); b.setAngvel({ x: w.x, y: av.y, z: w.z }, true); }   // (keep this step's anti-roll)
+          b.setAngvel(av, true);
         }
       }
       // spin-out assist: softly cap how fast the car can rotate on the ground

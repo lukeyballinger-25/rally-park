@@ -31,6 +31,8 @@ button { font: inherit; color: inherit; }
 #hud .right { display: flex; gap: 8px; }
 #hud .right span { background: rgba(0,0,0,.4); padding: 6px 10px; border-radius: 8px; font-variant-numeric: tabular-nums; }
 /* players online: click the pill for a list of everyone in the lobby, with teleport buttons */
+#hud { z-index: 7; }                       /* (above the live line board, so the players list sits on top) */
+body.players-open #board { opacity: 0; }   /* and the board steps out of the way while the list is open */
 #onlineWrap { position: relative; pointer-events: auto; display: flex; }
 #online.drop { cursor: pointer; user-select: none; }
 #online.drop::after { content: ' ▾'; opacity: .7; }

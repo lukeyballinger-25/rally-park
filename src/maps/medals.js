@@ -4,18 +4,18 @@
 // finish by any car: anything quicker isn't saved (the database rules check it too).
 export const MEDALS = {
   green: {
-    'Meadow Flow': { medals: [94500, 104000, 122000], min: 63000, cars: ["retro", "drift", "bike", "rally", "trophy", "buggy", "muscle", "monster", "quad"] },
-    'Gap Run': { medals: [86000, 95000, 111000], min: 57000, cars: ["retro", "bike", "rally", "trophy", "buggy", "drift", "muscle"] },
-    'Ridge Line': { medals: [95500, 105000, 124000], min: 64000, cars: ["retro", "rally", "trophy"] },
-    'The Gauntlet': { medals: [83000, 91000, 107000], min: 55000, cars: ["retro", "rally", "trophy", "drift"] },
-    'Send It': { medals: [59000, 65000, 76000], min: 36000, cars: ["trophy", "retro", "rally"] },
+    'Meadow Flow': { medals: [94000, 104000, 122000], min: 63000, cars: ["retro", "drift", "bike", "trophy", "muscle", "rally", "buggy", "monster", "quad"] },
+    'Gap Run': { medals: [85500, 94000, 111000], min: 57000, cars: ["retro", "drift", "bike", "trophy", "muscle", "buggy", "rally"] },
+    'Ridge Line': { medals: [97500, 107000, 126000], min: 65000, cars: ["drift", "retro", "bike", "rally", "trophy", "muscle"] },
+    'The Gauntlet': { medals: [82000, 90000, 106000], min: 54000, cars: ["retro", "drift", "rally", "trophy"] },
+    'Send It': { medals: [48000, 53000, 62000], min: 31000, cars: ["drift", "bike", "retro", "rally", "trophy"] },
   },
   canyon: {
-    'Hop Line': { medals: [40000, 45000, 52000], min: 26000, cars: ["retro", "drift", "trophy", "muscle", "rally", "bike", "buggy", "monster"] },
-    'Canyon Gap': { medals: [37500, 42000, 49000], min: 24000, cars: ["retro", "drift", "muscle", "trophy", "rally", "bike"] },
-    'Mega Canyon': { medals: [45500, 51000, 59000], min: 30000, cars: ["retro", "muscle"] },
-    'Double Cross': { medals: [57500, 64000, 75000], min: 38000, cars: ["retro", "drift", "muscle", "trophy"] },
-    'Canyon Floor': { medals: [61500, 68000, 80000], min: 41000, cars: ["retro", "trophy", "drift", "muscle", "bike", "rally", "buggy", "monster", "quad"] },
+    'Hop Line': { medals: [67000, 74000, 86000], min: 44000, cars: ["retro", "drift", "bike", "rally", "trophy", "buggy", "muscle", "monster", "quad"] },
+    'Canyon Gap': { medals: [79500, 88000, 103000], min: 53000, cars: ["retro", "drift", "bike", "rally", "trophy"] },
+    'Mega Canyon': { medals: [66500, 73000, 86000], min: 44000, cars: ["retro", "drift", "muscle", "trophy"] },
+    'Double Cross': { medals: [94500, 104000, 122000], min: 63000, cars: ["retro", "drift", "trophy", "muscle"] },
+    'Canyon Floor': { medals: [58500, 65000, 76000], min: 39000, cars: ["retro", "trophy", "drift", "muscle", "rally", "buggy", "bike", "monster", "quad"] },
   },
   snow: {
     'Valley Flow': { medals: [57500, 64000, 75000], min: 38000, cars: ["drift", "trophy", "retro", "bike", "rally", "muscle", "buggy", "monster", "quad"] },

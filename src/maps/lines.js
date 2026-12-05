@@ -25,7 +25,7 @@ export function makeLine(def, size) {
   const closed = !!def.closed;
   const W = def.W ?? 6;
   const { pts } = smoothLine(def.pts, closed, 2);
-  const idx = new LineIndex(pts, closed, W + 26, size);
+  const idx = new LineIndex(pts, closed, W + 26 + (def.bermH ?? 0) * 1.2, size);   // (big berms reach further out)
   const n = pts.length, L = idx.length;
 
   // signed curvature (smoothed) for berms
@@ -109,7 +109,7 @@ export function makeLine(def, size) {
   const onJump = (s) => { s = wrap(s); return feats.some((f) => s > f.s0 - 15 && s < f.end + 40); };
   // 0 on and around jumps, easing up to 1 over 40 m (berms fade in, no sudden step)
   // (proper berms come in tighter: right up to the landing, so a jump can lead straight into one)
-  const [fb0, fb1, fbL] = def.bermH ? [8, 4, 18] : [15, 30, 40];
+  const [fb0, fb1, fbL] = def.bermH ? [10, 6, 30] : [15, 30, 40];
   const bermFade = (s) => {
     s = wrap(s);
     let k = 1;
@@ -119,8 +119,31 @@ export function makeLine(def, size) {
     }
     return k;
   };
+  // proper berms: wall height and side per path point. The height comes up and goes back down over a
+  // long ramp (bermRamp metres) either side of the bend, so there's no lip to launch off going in or out
+  let bermHs = null, bermSide = null;
+  if (def.bermH) {
+    const ds = L / Math.max(1, n - 1), ramp = def.bermRamp ?? Math.max(36, 4 * def.bermH);
+    const at = (a, i) => a[closed ? (i + n) % n : Math.min(n - 1, Math.max(0, i))];
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) raw[i] = def.bermH * smoothstep(def.bermFlat ?? 130, def.bermTight ?? 40, 1 / Math.max(1e-4, Math.abs(curvS[i])));
+    // hold the full height right through the bend (running max), then ease it in and out (two box blurs)
+    const wMax = Math.round(ramp * 0.5 / ds), wBlur = Math.max(1, Math.round(ramp * 0.5 / ds));
+    let h = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let m = 0; for (let o = -wMax; o <= wMax; o++) m = Math.max(m, at(raw, i + o)); h[i] = m; }
+    for (let pass = 0; pass < 2; pass++) {
+      const o2 = new Float32Array(n);
+      for (let i = 0; i < n; i++) { let t = 0; for (let o = -wBlur; o <= wBlur; o++) t += at(h, i + o); o2[i] = t / (2 * wBlur + 1); }
+      h = o2;
+    }
+    // which side the wall is on: the way the nearby path bends (so it's still right on the ramps, where the path is straight)
+    bermSide = new Int8Array(n);
+    for (let i = 0; i < n; i++) { let t = 0; for (let o = -wMax * 2; o <= wMax * 2; o += 2) t += at(curvS, i + o) * at(raw, i + o); bermSide[i] = t > 0 ? 1 : t < 0 ? -1 : 0; }
+    bermHs = h;
+    for (let i = 0; i < n; i++) bermHs[i] *= bermFade(idx.s[i]);
+  }
   return {
-    ...def, W, closed, pts, idx, L, curvS, feats, profileAt, onJump, bermFade, pointAt,
+    ...def, W, closed, pts, idx, L, curvS, feats, profileAt, onJump, bermFade, pointAt, bermHs, bermSide,
     start: pointAt(def.startAt ?? 4),
   };
 }
@@ -196,11 +219,11 @@ export function rasterLine(line, g, bedAt, skip = null) {
   }
   let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
   for (const [x, z] of pts) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
-  const R = W + 26 + (line.bermH ?? 0) * 1.5, { N, half, heights, road } = g;
+  const R = W + 26 + (line.bermH ?? 0) * 2, { N, half, heights, road } = g;
   // wide landings (over the canyon): broad gentle sides so they look like earth, not a rock tower
   const wide = line.feats.flatMap((f) => (f.p.marks || []).filter((m) => m.wide).map((m) => [f.s0 + m.lipU + 1, f.s0 + m.endU]));
   const wideAt = (s) => wide.some(([a, b]) => s > a && s < b);
-  for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : line.bermH ? 14 + line.bermH * 2.8 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits and berms are wide)
+  for (let i = 0; i < n; i++) { const [x, z] = pts[i], r = W + (line.onJump(idx.s[i]) ? 32 : line.bermH ? 6 + line.bermH * 3 : 10); g.reserve(x - r, z - r, x + r, z + r); }   // (pits and berms are wide)
   for (let i = Math.max(0, Math.floor(Z0 - R + half)); i <= Math.min(N - 1, Math.ceil(Z1 + R + half)); i++) {
     const z = -half + i;
     for (let j = Math.max(0, Math.floor(X0 - R + half)); j <= Math.min(N - 1, Math.ceil(X1 + R + half)); j++) {
@@ -211,18 +234,19 @@ export function rasterLine(line, g, bedAt, skip = null) {
       const seg = idx.s[H.i + 1] - idx.s[H.i] || 1, t = Math.min(1, Math.max(0, (H.s - idx.s[H.i]) / seg));
       const bedH = bed[H.i] * (1 - t) + bed[(H.i + 1) % n] * t;
       heights[k] = lerp(heights[k], bedH, 1 - smoothstep(W + 1, W + blend, H.d));
+      let dirtW = W;                                   // (dirt runs up the face of a big berm)
       if (line.bermH) {
         // proper berm: on a tight bend the outside curves up into a wall (steepest at the outer edge),
-        // then a small lip and a back slope down to the ground
-        const c = curvS[H.i], R = 1 / Math.max(1e-4, Math.abs(c));
-        const Hb = line.bermH * smoothstep(line.bermFlat ?? 130, line.bermTight ?? 40, R) * line.bermFade(H.s);
-        const out = -Math.sign(c) * H.lat;
-        // the wall starts a third of the way in from the inside edge and keeps rising past the outer
-        // edge (E metres of extra wall to ride high on), then a lip and a back slope
-        const x0 = -0.3 * W, E = 0.5 * Hb, x1 = W + E;
+        // then rounds over into a back slope down to the ground
+        const Hb = line.bermHs[H.i] * (1 - t) + line.bermHs[(H.i + 1) % n] * t;
+        const out = -line.bermSide[H.i] * H.lat;
+        // the wall starts a third of the way in from the inside edge and keeps rising well past the
+        // outer edge (E metres of extra wall to ride high on), then rounds over into a back slope
+        const x0 = -0.3 * W, E = 0.8 * Hb, x1 = W + E;
+        if (Hb > 0.05 && out > 0) dirtW = W + E * 0.85;
         if (Hb > 0.05 && out > x0) {
           if (out <= x1) heights[k] += Hb * ((out - x0) / (x1 - x0)) ** 2;
-          else heights[k] += (Hb + 0.4 * Math.min(1, (out - x1) / 1.5)) * (1 - smoothstep(x1 + 1.5, x1 + 2 + Hb * 2.2, out));
+          else heights[k] += Hb * (1 - smoothstep(x1, x1 + Hb * 2, out));
         }
       } else if (line.berms !== false) {
         // berm: bank the bend, rising across the track and easing back down well outside it (no lip to trip on)
@@ -234,7 +258,7 @@ export function rasterLine(line, g, bedAt, skip = null) {
       if (ph > 0) heights[k] += ph * (1 - smoothstep(W - 0.5, W + Math.max(3, ph * (wide.length && wideAt(H.s) ? 4 : 1.2)), H.d));
       // pits are wider than the track with gentle sides, so you can drive out if you come up short
       else if (ph < 0) heights[k] += ph * (1 - smoothstep(W + 1, W + 2 - ph * 3, H.d));
-      if (!line.noTrack) road[k] = Math.max(road[k], 1 - smoothstep(W, W + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
+      if (!line.noTrack) road[k] = Math.max(road[k], 1 - smoothstep(dirtW, dirtW + 2.5, H.d + fbm(x * 0.3, z * 0.3, 2, 33) * 1.2));
     }
   }
 }
@@ -271,4 +295,28 @@ export function polePositions(line, every = 24, keep = () => true) {
     if (keep(x, z)) out.push([x, z]);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- start pads
+// Every line starts on a wide flat dirt pad (hay bales down the sides, the gate on it) and leaves it
+// on a straight at least START_STRAIGHT long.
+export const START_STRAIGHT = 60;
+export const START_PAD = { back: 30, front: 42, half: 17 };   // metres behind / in front of the start, half width
+// flatten and paint the pad round a line's start. g = { heights, road, N, half, reserve }; paint(k, a)
+// is called with the paint amount 0..1 (default: road = max(road, a))
+export function rasterStartPad(L, g, heightAt, paint) {
+  const { heights, road, N, half, reserve } = g;
+  const P = { ...START_PAD, back: L.padBack ?? START_PAD.back }, p = L.pointAt(0);
+  const fx = Math.sin(p.heading), fz = Math.cos(p.heading), h0 = heightAt(p.x, p.z), r = Math.max(P.back, P.front) + P.half + 8;
+  reserve(p.x - r, p.z - r, p.x + r, p.z + r);
+  for (let i = Math.max(0, Math.floor(p.z - r + half)); i <= Math.min(N - 1, Math.ceil(p.z + r + half)); i++)
+    for (let j = Math.max(0, Math.floor(p.x - r + half)); j <= Math.min(N - 1, Math.ceil(p.x + r + half)); j++) {
+      const x = -half + j, z = -half + i, k = i * N + j, dx = x - p.x, dz = z - p.z;
+      const u = dx * fx + dz * fz, v = Math.abs(dx * fz - dz * fx);
+      const du = u < -P.back ? -P.back - u : u > P.front ? u - P.front : 0, dv = Math.max(0, v - P.half);
+      const d = (du || dv ? Math.hypot(du, dv) : -Math.min(u + P.back, P.front - u, P.half - v)) + fbm(x * 0.2, z * 0.2, 2, 41) * 1.5;   // <0 inside
+      heights[k] = lerp(heights[k], h0, 1 - smoothstep(0, u > P.front ? 30 : 7, Math.hypot(du, dv)));   // (long ease-out in front: no lip where the line leaves the pad)
+      const a = 0.9 * (1 - smoothstep(-1, 1.5, d));
+      if (paint) paint(k, a); else road[k] = Math.max(road[k], a);
+    }
 }

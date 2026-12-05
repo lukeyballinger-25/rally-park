@@ -3,9 +3,9 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeRng } from '../noise.js';
+import { makeRng, smoothstep } from '../noise.js';
 import * as TX from '../textures.js';
-import { finishAt } from './lines.js';
+import { finishAt, START_PAD } from './lines.js';
 
 export const TILE = 192;
 
@@ -277,4 +277,72 @@ export function makeTuftGeometry() {
   const n = g.attributes.normal;
   for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); // soft, even lighting on the blades
   return g;
+}
+
+// ---------------------------------------------------------------- shared line props
+// Flags along the top of every big berm (lines with bermH), in the line's colour
+// (green easy, blue medium, red hard, black pro). No colliders: they sit on the crest.
+export const LEVEL_COLOURS = { easy: 0x3fb950, medium: 0x2f81f7, hard: 0xe5534b, pro: 0x1d1f24 };
+export function bermFlags(kit, heightAt, lines, low) {
+  const pole = colorGeo(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 5).translate(0, 1.6, 0), 0xf2f2f2, makeRng(5));
+  const flag = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 3.15, 0, 0, 2.35, 0, 1.25, 2.75, 0], 3));
+  flag.computeVertexNormals();
+  const poleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  const flagMat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
+  const list = [];
+  for (const l of lines) {
+    if (!l.bermHs) continue;
+    const n = l.pts.length, ds = l.L / (n - 1);
+    for (let sAt = 20; sAt < l.L - 20; sAt += 13) {
+      const i = Math.min(n - 1, Math.round(sAt / ds)), Hb = l.bermHs[i];
+      if (Hb < l.bermH * 0.6) continue;
+      const pt = l.pointAt(sAt), off = l.W + Hb * 0.8 + 1.2, lx = Math.cos(pt.heading), lz = -Math.sin(pt.heading);
+      // the outside of the bend is whichever side is higher
+      const a = [pt.x + lx * off, pt.z + lz * off], b = [pt.x - lx * off, pt.z - lz * off];
+      const [x, z] = heightAt(a[0], a[1]) > heightAt(b[0], b[1]) ? a : b;
+      list.push([x, z, pt.heading + Math.PI / 2, LEVEL_COLOURS[l.level] ?? 0xff6a2b]);
+    }
+  }
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+  const place = ([x, z, yaw, colr], m, col) => { q.setFromAxisAngle(up, yaw); m.compose(p.set(x, heightAt(x, z) - 0.1, z), q, sc); col.setHex(colr); };
+  kit.instanceByTile(pole, poleMat, list, ([x, z, yaw], m, col) => { place([x, z, yaw, 0xffffff], m, col); }, { shadow: false, dist: low ? 300 : 450 });
+  kit.instanceByTile(flag, flagMat, list, place, { shadow: false, dist: low ? 300 : 450 });
+}
+
+// Pop-up tents (4 legs with colliders, a coloured roof). Returns tent(x, z, yaw); leg boxes go in `boxes`.
+export function makeTent(group, heightAt, boxes) {
+  const COLS = [0xff6a2b, 0x2f81f7, 0xe5534b, 0x3fb950, 0xffd23b, 0x9b5de5];
+  const legGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5).translate(0, 1.3, 0);
+  const legMat = new THREE.MeshStandardMaterial({ color: 0xd9d9d9, roughness: 0.5, metalness: 0.3 });
+  const roofMats = COLS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, flatShading: true }));
+  const half = 2.3, roofGeo = new THREE.ConeGeometry(half * Math.SQRT2, 1.1, 4, 1).rotateY(Math.PI / 4), valGeo = new THREE.BoxGeometry(half * 2, 0.3, half * 2);
+  let ci = 0;
+  return (x, z, yaw) => {
+    const y = heightAt(x, z), mat = roofMats[ci++ % roofMats.length];
+    const roof = new THREE.Mesh(roofGeo, mat), valance = new THREE.Mesh(valGeo, mat);
+    roof.position.set(x, y + 3.15, z); valance.position.set(x, y + 2.5, z);
+    roof.rotation.y = valance.rotation.y = yaw; roof.castShadow = true;
+    group.add(roof, valance);
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const lx = x + (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * half, lz = z + (-dx * Math.sin(yaw) + dz * Math.cos(yaw)) * half;
+      const leg = new THREE.Mesh(legGeo, legMat); leg.position.set(lx, heightAt(lx, lz), lz); group.add(leg);
+      boxes.push({ x: lx, y: heightAt(lx, lz) + 1.3, z: lz, hx: 0.12, hy: 1.3, hz: 0.12, yaw: 0, pitch: 0 });
+    }
+  };
+}
+
+// Where the props go round every line's start pad: a row of bales down each side, and a tent
+// beside each back corner (only where the ground is level with the pad).
+export function startPadSpots(lines, heightAt) {
+  const bales = [], tents = [];
+  for (const l of lines) {
+    const p = l.pointAt(0), back = l.padBack ?? START_PAD.back, fx = Math.sin(p.heading), fz = Math.cos(p.heading), sx = Math.cos(p.heading), sz = -Math.sin(p.heading);
+    for (let u = -back + 4; u <= START_PAD.front - 4; u += 6)
+      for (const k of [-1, 1]) bales.push([p.x + fx * u + sx * (START_PAD.half + 1) * k, p.z + fz * u + sz * (START_PAD.half + 1) * k, p.heading]);
+    for (const k of [-1, 1]) {
+      const u = -back + 8, v = (START_PAD.half + 7) * k, x = p.x + fx * u + sx * v, z = p.z + fz * u + sz * v;
+      if (Math.abs(heightAt(x, z) - heightAt(p.x, p.z)) < 1.5) tents.push([x, z, p.heading]);
+    }
+  }
+  return { bales, tents };
 }

@@ -1,20 +1,22 @@
 // Canyon Jump layout: a 2.5 km desert plateau split by a deep, terraced canyon running north-south.
 // No rendering in here, so it can also run in Node for testing.
 //
-// Five long LINES (like a bike park). Four of them cross the canyon with a real gap over it:
-// come up short and you're at the bottom. The canyon is pinched in where each line crosses,
-// and that width is what sets the gap, sized so only the right cars make it.
+// Five long LINES (like a bike park). Each starts on its own flat dirt pad, then zig-zags across the
+// plateau through huge bermed turns. Four of them cross the canyon with a real gap over it: come up
+// short and you're at the bottom. The canyon is pinched in where each line crosses, and that width
+// is what sets the gap. Everything else is mostly tables (come up short and you land on the top);
+// the harder lines mix in real gaps.
 //   Canyon Floor  drop in at the north end and ride the riverbed all the way south     (easy)
-//   Hop Line      plateau gaps, then a hop over a narrow bit of the canyon             (medium)
-//   Canyon Gap    a big gap, a hip, then a proper gap over the canyon                  (hard)
-//   Double Cross  over the canyon, along the east rim, and back over uphill            (hard)
+//   Hop Line      tables both sides, a step-up, a hop over a narrow bit of the canyon  (medium)
+//   Canyon Gap    switchbacks, real gaps both sides, a proper gap over the canyon      (hard)
+//   Double Cross  over the canyon, round the east side and back over uphill           (hard)
 //   Mega Canyon   up onto the mesa and off its edge, way over the canyon               (pro)
 // The west plateau is higher than the east, so west-to-east gaps clear downhill.
 // Gap sizes were tuned by driving every car over them in a simulation.
 
 import { fbm, smoothstep, lerp } from '../noise.js';
 import { Seq, LineIndex, smoothLine } from './shapes.js';
-import { makeLine, rasterLine, turtle } from './lines.js';
+import { makeLine, rasterLine, turtle, rasterStartPad, START_STRAIGHT } from './lines.js';
 
 export const SIZE = 2560;
 export const HALF = SIZE / 2;
@@ -24,11 +26,10 @@ export const SCALE = HALF / 768;
 const WEST_UP = 10;                        // west plateau is this much higher than the east
 
 export const GAPS = {
-  'cf-1': 26.5,
-  'hl-1': 31, 'hl-2': 41.5, 'hl-up': 35, 'hl-canyon': 72, 'hl-hip': 53.5,
-  'cg-2': 64, 'cg-hip': 72, 'cg-canyon': 95, 'cg-3': 73.5,
-  'dc-1': 57.5, 'dc-canyon': 108.5, 'dc-2': 86.5, 'dc-back': 99,
-  'mc-1': 79.5, 'mc-canyon': 138, 'mc-2': 92.5, 'mc-hip': 93.5,
+  'hl-1': 41, 'hl-2': 43, 'hl-3': 40, 'hl-4': 46, 'hl-up': 46, 'hl-canyon': 69.5, 'hl-5': 39.5, 'hl-6': 40.5,
+  'cg-1': 53.5, 'cg-2': 65.5, 'cg-3': 48.5, 'cg-4': 63.5, 'cg-canyon': 95.5, 'cg-5': 58, 'cg-6': 50, 'cg-7': 50.5, 'cg-8': 53,
+  'mc-1': 57.5, 'mc-2': 45.5, 'mc-canyon': 143, 'mc-3': 52, 'mc-4': 46, 'mc-5': 54.5,
+  'dc-1': 56, 'dc-2': 45.5, 'dc-canyon': 103.5, 'dc-3': 62.5, 'dc-4': 46.5, 'dc-back': 97, 'dc-5': 64, 'dc-6': 46,
 };
 const G = (k) => (globalThis.__GAPS && globalThis.__GAPS[k]) ?? GAPS[k];
 // long landings, so a fast car on a gap sized for slower ones still comes down on a slope
@@ -79,68 +80,116 @@ function crossing(c, before, cross, after) {
   return turtle(e.x, e.z, e.heading + Math.PI, [...before, { j: cross }, ...after]);
 }
 
+// ---------------------------------------------------------------- line building
+const S = (s) => ({ s });
+const T = (t, r) => ({ t, r });                      // turn (degrees, + = right), radius
+const J = (seq) => ({ j: seq.profile() });
+const sq = () => new Seq();
+// tables: come up short and you land on the top (long gentle landing so overshooting is fine too)
+const tbl = (name, o) => ({ land: Math.max(32, 12 * o.h), ...o, name, top: G(name) });
+const opLen = (ops) => ops.reduce((a, o) => a + (o.s ?? 0) + (o.j ? o.j.length : 0), 0);
+// a straight with jumps on it, padded to `len` (always 60 m+ after the last jump: you land fast out here
+// and need room to brake for the berm)
+const leg = (len, ops) => [...ops, S(Math.max(60, len - opLen(ops)))];
+// zig-zag: legs swinging `swing` degrees either side of the way you're heading, joined by big bermed
+// turns of radius R. Ends heading the same way it started. side +1: the first swing is to the right.
+// (with an even number of equal legs it ends level with where it started, too)
+function zig(swing, R, legs, side = 1) {
+  const ops = [];
+  let dir = side;
+  ops.push(T(dir * swing, R));
+  legs.forEach((l, i) => {
+    ops.push(...l);
+    if (i < legs.length - 1) { dir = -dir; ops.push(T(dir * 2 * swing, R)); }
+  });
+  ops.push(T(-dir * swing, R));
+  return ops;
+}
+
 function lineDefs() {
   const defs = [];
+  // (heading east, a right turn swings north (-z) and a left turn south (+z))
 
-  // Hop Line (medium): plateau gaps, a step-up, a narrow bit of canyon, a hip on the far side
+  // Hop Line (medium, north): tables zig-zagging across the west plateau, a step-up, a hop over a
+  // narrow bit of the canyon, then more tables across the east side. Everything but the canyon is a table.
   {
-    const a = new Seq().gap(gap('hl-1', { h: 3, pit: 3 })).run(100).gap(gap('hl-2', { h: 3.4, pit: 3 })).run(30);
-    const b = new Seq().gap(gap('hl-up', { h: 3, up: 2, after: 5, pit: 2 })).run(40).to(30, 0).run(70)
+    const cross = sq().table(tbl('hl-up', { h: 3, after: 2.4 })).run(30).to(24, 0).run(40)
       .gap(gap('hl-canyon', { h: 3.6, pit: 0, land: 50, wide: true }));
-    const hip = new Seq().gap(gap('hl-hip', { h: 3.4, pit: 3, land: 36 })).run(10);
-    const t = crossing(CROSS[0], [{ s: 100 }, { j: a.profile() }, { s: 20 }], b.profile(),
-      [{ s: 120 }, { j: hip.profile(), hip: 40, r: 100 }, { s: 120 }, { t: -40, r: 150 }, { s: 80 }]);
-    defs.push({ name: 'Hop Line', level: 'medium', desc: 'Plateau gaps, a step-up, then a hop over a narrow bit of the canyon.', W: 8, smooth: 6, ...t });
+    const t = crossing(CROSS[0], [S(START_STRAIGHT), ...zig(62, 42, [
+      leg(170, [S(30), J(sq().table(tbl('hl-1', { h: 2.4 })).run(30).table(tbl('hl-2', { h: 2.6 })))]),
+      leg(170, [S(30), J(sq().rollers(4, 16, 0.45).run(20).table(tbl('hl-3', { h: 2.8 })))]),
+    ], 1), S(40)], cross.profile(), [S(40), ...zig(55, 42, [
+      leg(170, [S(30), J(sq().table(tbl('hl-4', { h: 3 })))]),
+      leg(170, [S(30), J(sq().table(tbl('hl-5', { h: 3 })))]),
+      leg(170, [S(30), J(sq().table(tbl('hl-6', { h: 3.2 })).run(25).rollers(6, 9, 0.35))]),
+    ], 1), S(40)]);
+    defs.push({ name: 'Hop Line', level: 'medium', desc: 'Tables round big berms, a step-up, then a hop over a narrow bit of the canyon.', W: 8, bermH: 9, smooth: 6, ...t });
   }
 
-  // Canyon Gap (hard): big plateau gaps, a hip, a proper gap over the canyon, then one more
+  // Canyon Gap (hard): tables and a real gap on the west side, a proper gap over the canyon, then
+  // switchbacks and big gaps on the east side
   {
-    const a = new Seq().gap(gap('cg-2', { h: 4.4, pit: 5 })).run(30);
-    const hip = new Seq().gap(gap('cg-hip', { h: 4, pit: 4, land: 44 })).run(10);
-    const b = new Seq().run(90).gap(gap('cg-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
-    const c = new Seq().gap(gap('cg-3', { h: 4.8, pit: 6 })).run(30);
-    const t = crossing(CROSS[1], [{ s: 170 }, { j: a.profile() }, { s: 30 }, { j: hip.profile(), hip: 35, r: 110 }, { s: 20 }, { t: -35, r: 160 }, { s: 10 }], b.profile(),
-      [{ s: 130 }, { j: c.profile() }, { s: 60 }]);
-    defs.push({ name: 'Canyon Gap', level: 'hard', desc: 'Big gaps and a hip, then a proper gap over the canyon.', W: 9, smooth: 6, ...t });
+    const cross = sq().run(90).gap(gap('cg-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
+    const t = crossing(CROSS[1], [S(START_STRAIGHT), ...zig(55, 36, [
+      leg(230, [S(30), J(sq().table(tbl('cg-1', { h: 3 })).run(35).gap(gap('cg-2', { h: 4, pit: 5 })))]),
+      leg(230, [S(30), J(sq().table(tbl('cg-3', { h: 3.2 })).run(35).gap(gap('cg-4', { h: 4.4, pit: 5 })))]),
+    ], 1), S(40)], cross.profile(), [S(40), ...zig(60, 36, [
+      leg(180, [S(30), J(sq().gap(gap('cg-5', { h: 4.6, pit: 6 })))]),
+      leg(170, [S(30), J(sq().table(tbl('cg-6', { h: 3.6 })))]),
+      leg(180, [S(30), J(sq().gap(gap('cg-7', { h: 4.8, pit: 6 })))]),
+      leg(160, [S(30), J(sq().table(tbl('cg-8', { h: 4 })))]),
+    ], 1), S(40)]);
+    defs.push({ name: 'Canyon Gap', level: 'hard', desc: 'Switchbacks round huge berms, real gaps both sides, and a proper gap over the canyon.', W: 9, bermH: 11, smooth: 6, ...t });
   }
 
-  // Mega Canyon (pro): two huge gaps, up the ramp onto the mesa, off its edge over the canyon
+  // Mega Canyon (pro): big gaps across the west plateau, up the ramp onto the mesa, off its edge
+  // over the canyon, then huge gaps across the east side
   {
-    const a = new Seq().gap(gap('mc-1', { h: 5, pit: 6 })).run(40);
-    const mesa = new Seq().run(60).to(90, 12).run(180)
+    const mesa = sq().run(60).to(90, 12).run(180)
       .gap(gap('mc-canyon', { h: 4, pit: 0, up: -12, after: 0, land: 110, wide: true }));
-    const b = new Seq().gap(gap('mc-2', { h: 5, pit: 6 })).run(30);
-    const hip = new Seq().gap(gap('mc-hip', { h: 4.6, pit: 5, land: 46 })).run(10);
-    const t = crossing(CROSS[2], [{ s: 200 }, { j: a.profile() }, { s: 40 }], mesa.profile(),
-      [{ s: 80 }, { j: b.profile() }, { s: 60 }, { j: hip.profile(), hip: -40, r: 110 }, { s: 60 }]);
-    defs.push({ name: 'Mega Canyon', level: 'pro', desc: 'Up onto the mesa and off the edge, 100 m over the canyon. Fastest cars only.', W: 10, smooth: 4, blend: 14, ...t });
+    const t = crossing(CROSS[2], [S(START_STRAIGHT), ...zig(50, 40, [
+      leg(180, [S(30), J(sq().table(tbl('mc-1', { h: 3.6 })))]),
+      leg(190, [S(30), J(sq().gap(gap('mc-2', { h: 5, pit: 6 })))]),
+    ], -1), S(40)], mesa.profile(), [S(40), ...zig(55, 40, [
+      leg(190, [S(30), J(sq().gap(gap('mc-3', { h: 5, pit: 6 })))]),
+      leg(180, [S(30), J(sq().table(tbl('mc-4', { h: 4 })))]),
+      leg(190, [S(30), J(sq().gap(gap('mc-5', { h: 5.4, pit: 7 })))]),
+    ], -1), S(40)]);
+    defs.push({ name: 'Mega Canyon', level: 'pro', desc: 'Up onto the mesa and off the edge, 100 m over the canyon, then huge gaps round huge berms.', W: 10, bermH: 12, smooth: 4, blend: 14, ...t });
   }
 
-  // Double Cross (hard): over the canyon, a big gap on the east side, round, and back over uphill
+  // Double Cross (hard): over the canyon, round the east side and back over it uphill
   {
-    const a = new Seq().gap(gap('dc-1', { h: 4.4, pit: 5 })).run(90).gap(gap('dc-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
-    const b = new Seq().gap(gap('dc-2', { h: 5, pit: 6 })).run(30);
+    const a = sq().run(90).gap(gap('dc-canyon', { h: 4.6, pit: 0, land: 60, wide: true }));
     // uphill: the west rim is 10 m higher, so a tall kicker and the landing is the rim itself (a step-up)
-    const back = new Seq().run(100).gap(gap('dc-back', { h: 6, k: 30, pit: 0, up: -6, deck: 30, land: 20 }));
-    const out = crossing(CROSS[3], [{ s: 120 }], a.profile(), [{ s: 60 }, { j: b.profile() }, { s: 40 }, { t: 90, r: 120 }, { s: 50 }, { t: 90, r: 120 }]);
-    // then straight back west to the second crossing (the loop round lines it up)
+    const back = sq().run(100).gap(gap('dc-back', { h: 6, k: 30, pit: 0, up: -6, deck: 30, land: 20 }));
+    const out = crossing(CROSS[3], [S(START_STRAIGHT), ...zig(50, 36, [
+      leg(170, [S(30), J(sq().table(tbl('dc-1', { h: 3 })))]),
+      leg(180, [S(30), J(sq().gap(gap('dc-2', { h: 4.2, pit: 5 })))]),
+    ], -1), S(40)], a.profile(), [S(40), ...zig(50, 36, [
+      leg(170, [S(30), J(sq().table(tbl('dc-3', { h: 3.4 })))]),
+      leg(170, [S(30), J(sq().gap(gap('dc-4', { h: 4.6, pit: 6 })))]),
+    ], -1), S(30), T(90, 120), S(50), T(90, 120)]);
+    // then straight back west to the second crossing (the loop round lines it up), and on across the west side
     const e = out.end, lipX = rimX(CROSS[4].z, 1) + RIM_GAP, runIn = e.x - lipX - back.marks.at(-1).lipU;
-    const tail = turtle(e.x, e.z, e.heading, [{ s: Math.max(4, runIn) }, { j: back.profile() }, { s: 120 }]);
+    const tail = turtle(e.x, e.z, e.heading, [S(Math.max(4, runIn)), { j: back.profile() }, S(60), ...zig(50, 36, [
+      leg(170, [S(30), J(sq().table(tbl('dc-5', { h: 3.6 })))]),
+      leg(170, [S(30), J(sq().gap(gap('dc-6', { h: 4.8, pit: 6 })))]),
+    ], 1), S(40)]);
     const s0 = opLenPts(out.pts);
     const full = { pts: [...out.pts, ...tail.pts.slice(1)], features: [...out.features, ...tail.features.map((f) => ({ at: f.at + s0, p: f.p }))] };
-    defs.push({ name: 'Double Cross', level: 'hard', desc: 'Over the canyon, round the east rim and back over it, uphill this time.', W: 9, smooth: 6, ...full });
+    defs.push({ name: 'Double Cross', level: 'hard', desc: 'Over the canyon, round the east side and back over it uphill, round huge berms.', W: 9, bermH: 11, smooth: 6, ...full });
   }
 
-  // Canyon Floor (easy): down into the riverbed at the north end and all the way south
+  // Canyon Floor (easy): down into the riverbed at the north end and all the way south. All tables.
   {
     const pts = Array.from({ length: 45 }, (_, i) => { const z = -1100 + i * 50; return [canyonX(z), z]; });
-    const T = (h) => new Seq().table({ h }).profile();
-    const gapP = new Seq().gap(gap('cf-1', { h: 1.6, pit: 1.5 })).profile();
+    const Tb = (n, h) => sq().table({ h, k: 9 * h, land: 14 * h }).profile();     // (small mellow tables: fast cars just carry over them)
     defs.push({
-      name: 'Canyon Floor', level: 'easy', desc: 'Drop in at the north end and ride the riverbed south, under both bridges.',
+      name: 'Canyon Floor', level: 'easy', desc: 'Drop in at the north end and ride the riverbed south, under both bridges. Everything clears.',
       pts, W: 6, smooth: 6, blend: 4, berms: false, floor: true, search: 0.04,
       avoid: (x, z) => Math.abs(z) > 900 || NARROWS.some((n) => Math.abs(z - n.z) < 40),
-      features: [[0.2, new Seq().rollers(4, 20, 0.5).profile()], [0.3, T(2)], [0.4, T(2.6)], [0.5, gapP], [0.6, T(3)], [0.7, new Seq().rollers(5, 20, 0.6).profile()], [0.8, T(3.4)]].map(([atF, p]) => ({ atF, p })),
+      features: [[0.2, sq().rollers(4, 20, 0.5).profile()], [0.3, Tb(1, 2)], [0.4, Tb(2, 2.6)], [0.5, Tb(3, 2.4)], [0.6, Tb(4, 3)], [0.7, sq().rollers(5, 20, 0.6).profile()], [0.8, Tb(5, 3.4)]].map(([atF, p]) => ({ atF, p })),
     });
   }
   return defs;
@@ -150,15 +199,15 @@ export const LINE_DEFS = lineDefs();
 
 // buttes: tall flat-topped rock towers. r = radius, h = height (kept clear of the lines)
 const BUTTES = [
-  { x: -820, z: -130, r: 70, h: 80, sx: 1.4 }, { x: -620, z: -300, r: 56, h: 66, sz: 1.5 }, { x: 760, z: -260, r: 90, h: 56, sx: 1.3 },
-  { x: 700, z: 340, r: 46, h: 90 }, { x: -820, z: 520, r: 50, h: 70, sz: 1.3 }, { x: 420, z: -760, r: 50, h: 60 }, { x: -380, z: 900, r: 44, h: 54 },
+  { x: -820, z: -130, r: 70, h: 80, sx: 1.4 }, { x: 760, z: -260, r: 90, h: 56, sx: 1.3 },
+  { x: 700, z: 340, r: 46, h: 90 }, { x: -820, z: 520, r: 50, h: 70, sz: 1.3 }, { x: 860, z: -560, r: 50, h: 60 }, { x: -300, z: 1010, r: 44, h: 54 },
 ];
 const DUNES = [{ x: 520, z: 0, r: 150 }, { x: -560, z: 300, r: 170 }, { x: -500, z: -620, r: 130 }];
 
 export const WOOD_RAMPS = [
   { x: -520, z: -60, a: 0, L: 8, W: 4.5, H: 2.8 },
   { x: 560, z: 160, a: Math.PI, L: 7, W: 4, H: 2.4 },
-  { x: -400, z: 420, a: -0.6, L: 7, W: 4, H: 2.2 },
+  { x: -250, z: 300, a: -0.6, L: 7, W: 4, H: 2.2 },
 ];
 
 // ---------------------------------------------------------------- base terrain
@@ -256,6 +305,8 @@ export function generate() {
   const overCanyon = (x, z) => Math.abs(x - canyonX(z)) < halfWidth(z) - 0.5 && depthAt(z) > 1;
   const g = { heights, road, N, half: HALF, reserve };
   for (const L of topLines) rasterLine(L, g, heightAt, (x, z) => overCanyon(x, z));
+  // a wide flat dirt pad round every line's start
+  for (const L of topLines) rasterStartPad(L, g, heightAt);
 
   // ---- 3. carve the canyon (row by row: the centre line and width only change with z)
   for (let i = 0; i < N; i++) {
@@ -282,6 +333,7 @@ export function generate() {
 
   // ---- 4. the canyon floor line, on the carved riverbed
   rasterLine(floorLine, g, heightAt);
+  rasterStartPad(floorLine, g, heightAt);
 
   // ---- 5. base camp (spawn) on the west rim, looking over the canyon
   const campZ = -60, campX = rimX(campZ, -1) - 70;

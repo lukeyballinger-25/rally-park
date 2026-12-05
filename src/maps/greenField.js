@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, makeRng } from '../noise.js';
 import * as TX from '../textures.js';
-import { generate, SIZE, HALF, N, HUB, WOOD_RAMPS, TILE, SCALE, START_PAD } from './greenFieldLayout.js';
+import { generate, SIZE, HALF, N, HUB, WOOD_RAMPS, TILE, SCALE } from './greenFieldLayout.js';
 import { createMapKit, colorGeo, makeRockGeo, makeTuftGeometry } from './common.js';
 import { polePositions, lineInfo } from './lines.js';
 
@@ -142,6 +142,73 @@ export function buildGreenField({ quality = 'high' } = {}) {
     }, { shadow: false, dist: low ? 150 : 240 });
   }
 
+  // ---------------------------------------------------------------- bushes (clumps out in the meadows)
+  {
+    const geo = colorGeo(new THREE.IcosahedronGeometry(1, 1), 0x4f7a32, rng, 0.25);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+    const list = [];
+    for (let c = 0, tries = 0; c < (low ? 140 : 260) && tries < 6000; tries++) {
+      const cx = (rng() - 0.5) * 1200 * SCALE, cz = (rng() - 0.5) * 1200 * SCALE;
+      if (superR(cx, cz) > 620 * SCALE || !clear(cx, cz)) continue;
+      const count = 2 + Math.floor(rng() * 5);
+      for (let t = 0; t < count; t++) {
+        const x = cx + (rng() - 0.5) * 12, z = cz + (rng() - 0.5) * 12;
+        if (clear(x, z)) list.push([x, z, 0.7 + rng() * 0.8]);
+      }
+      c++;
+    }
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    instanceByTile(geo, mat, list, ([x, z, k], m, col) => {
+      q.setFromAxisAngle(up, rng() * Math.PI * 2);
+      m.compose(p.set(x, heightAt(x, z) + 0.25 * k, z), q, sc.set(k * (1.1 + rng() * 0.5), k * (0.7 + rng() * 0.3), k * (1.1 + rng() * 0.5)));
+      col.setHSL(0.25 + rng() * 0.06, 0.35, 0.75 + rng() * 0.3);
+    }, { dist: low ? 400 : 600 });
+  }
+
+  // ---------------------------------------------------------------- wildflowers (patches of colour in the grass, near tiles only)
+  {
+    const geo = new THREE.IcosahedronGeometry(0.2, 0).scale(1, 0.55, 1).translate(0, 0.38, 0);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+    const COLS = [0xffffff, 0xffd93b, 0xc77dff, 0xff6b8a, 0x6ec6ff, 0xffa53b];
+    const list = [];
+    for (let t = 0; t < kit.TN * kit.TN; t++) {
+      const [cx, cz] = kit.tileCentre(t);
+      for (let n = 0; n < (low ? 6 : 14); n++) {
+        const px = cx + (rng() - 0.5) * kit.TILE, pz = cz + (rng() - 0.5) * kit.TILE;
+        if (superR(px, pz) > 640 * SCALE || !clear(px, pz, 0.2)) continue;
+        const colr = COLS[Math.floor(rng() * COLS.length)], count = 40 + Math.floor(rng() * 60), r = 4 + rng() * 8;
+        for (let f = 0; f < count; f++) {
+          const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * r, x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
+          if (clear(x, z, 0.25)) list.push([x, z, colr]);
+        }
+      }
+    }
+    const q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    instanceByTile(geo, mat, list, ([x, z, colr], m, col) => {
+      const k = 0.7 + rng() * 0.6;
+      m.compose(p.set(x, heightAt(x, z) - 0.05, z), q, sc.set(k, k * (0.6 + rng() * 0.8), k));
+      col.setHex(colr);
+    }, { shadow: false, dist: low ? 140 : 220 });
+  }
+
+  // ---------------------------------------------------------------- flags along the top of every big berm
+  bermFlags(kit, heightAt, L.lines, low);
+
+  // ---------------------------------------------------------------- pop-up tents: round the hub (the "pits")
+  // and one each side of every start pad
+  const boxes = [], tent = makeTent(group, heightAt, boxes);
+  {
+    const r = HUB.r + 16;
+    const exits = [...L.paths.map((pp) => Math.atan2(pp.pts[12][1] - HUB.z, pp.pts[12][0] - HUB.x)),
+      ...L.lines.flatMap((l) => [l.pointAt(0), l.pointAt(l.L)]).filter((pp) => Math.hypot(pp.x - HUB.x, pp.z - HUB.z) < 260).map((pp) => Math.atan2(pp.z - HUB.z, pp.x - HUB.x))];
+    for (let a = 0.1; a < Math.PI * 2; a += Math.PI / 10) {
+      if (exits.some((e) => Math.abs(Math.atan2(Math.sin(a - e), Math.cos(a - e))) < 0.3)) continue;
+      tent(HUB.x + Math.cos(a) * r, HUB.z + Math.sin(a) * r, -a);
+    }
+  }
+  const pads = startPadSpots(L.lines, heightAt);
+  for (const [x, z, yaw] of pads.tents) tent(x, z, yaw);
+
   // ---------------------------------------------------------------- hay bales
   const baleSpots = [];
   {
@@ -154,14 +221,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
       const r = HUB.r + 4;
       baleSpots.push([HUB.x + Math.cos(a) * r, HUB.z + Math.sin(a) * r, a + Math.PI / 2]);
     }
-    baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions));
-    // a row of bales down each side of every start pad
-    for (const l of L.lines) {
-      const p = l.pointAt(0), back = l.padBack ?? START_PAD.back, sx = Math.cos(p.heading), sz = -Math.sin(p.heading);
-      const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-      for (let u = -back + 4; u <= START_PAD.front - 4; u += 6)
-        for (const k of [-1, 1]) baleSpots.push([p.x + fx * u + sx * (START_PAD.half + 1) * k, p.z + fz * u + sz * (START_PAD.half + 1) * k, p.heading]);
-    }
+    baleSpots.push(...kit.lineGates(heightAt, L.lines, polePositions), ...pads.bales);   // (+ a row down each side of every start pad)
   }
   const { bales, baleMesh } = kit.hayBales(heightAt, baleSpots, rng);
 
@@ -179,7 +239,7 @@ export function buildGreenField({ quality = 'high' } = {}) {
 
   return {
     name: 'Green Field', group, heightAt, heights, N, size: SIZE,
-    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lines, update: kit.update,
+    spawn, viewpoints, ramps, trees, rocks, bales, baleMesh, lines, boxes, update: kit.update,
     menuOrbit: { radius: 640, height: 190, target: [0, 0, 0] },
     thumbView: { pos: [-330, 170, 330], look: [60, 0, -120] },
     dirtAt: (x, z) => { const k = gridIndex(x, z); return k < 0 ? 0 : dirt[k]; },
